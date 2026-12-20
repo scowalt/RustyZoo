@@ -1,0 +1,22 @@
+# Fork-only files
+
+Files in this folder and `.github/workflows/fork-testflight.yml` exist only in `scowalt/RustyZoo`. Upstream does not have them.
+
+## TestFlight
+
+Every push to `master` (including the daily upstream sync), plus a scheduled run on the 1st and 15th of each month, builds the iPad and iPhone app, signs it for the App Store and uploads it to TestFlight. TestFlight builds stop opening 90 days after upload, so the scheduled runs keep a current one available.
+
+The build is the same as upstream's App Store build (`ios/build.sh device` with the `store` feature), but uses the bundle ID `com.scowalt.rustyzoo` instead of `com.rustyzoo.game`. The store build leaves out the intro movies. iCloud save sync is off, because the profile has no iCloud container.
+
+The workflow runs only in `scowalt/RustyZoo` and reads its secrets from the `testflight` environment, which only `master` can use.
+
+### Signing
+
+`fork/appstore` needs an App Store Connect team API key in `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_PATH`.
+
+1. `fork/appstore ids` registers the App ID `com.scowalt.rustyzoo`.
+2. In App Store Connect, create the app with that bundle ID and add yourself to an internal testing group.
+3. `fork/appstore signing` writes the certificate and the App Store profile to `~/.config/rustyzoo/signing`. Apple limits how many Apple Distribution certificates a team can have, and Scott's apps share three, so the script does not create one. It uses the live certificate with the latest expiry whose key is in another app's `~/.config/*/signing/distribution.key`.
+4. `fork/appstore secrets` stores the key, the certificate and the profile in the `testflight` environment.
+
+`fork/appstore renew` repeats steps 3 and 4 when the profile has changed, and prints nothing otherwise. A monthly bb automation runs it from `origin/master`.
