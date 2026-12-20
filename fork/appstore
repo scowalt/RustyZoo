@@ -1,0 +1,250 @@
+#!/usr/bin/env -S uv run --no-project --quiet --python 3.14 --with cryptography>=44 python3
+import argparse
+import base64
+import functools
+import glob
+import hashlib
+import json
+import os
+import plistlib
+import secrets
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+from cryptography.hazmat.primitives.serialization import pkcs12
+from cryptography.x509.oid import AuthorityInformationAccessOID
+
+REPO = "scowalt/RustyZoo"
+ENVIRONMENT = "testflight"
+BRANCH = "master"
+BUNDLE_ID = "com.scowalt.rustyzoo"
+BUNDLE_NAME = "RustyZoo Fork"
+PROFILE_NAME = "RustyZoo Fork App Store"
+CONFIG = Path.home() / ".config"
+SIGNING_DIR = Path(os.environ.get("RUSTYZOO_SIGNING_DIR", CONFIG / "rustyzoo/signing"))
+PROFILE_FILE = SIGNING_DIR / "RustyZoo.mobileprovision"
+UPLOADED = SIGNING_DIR / "uploaded.sha256"
+RENEW_BEFORE = timedelta(days=30)
+
+
+def b64url(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=")
+
+
+@functools.cache
+def token():
+    key = serialization.load_pem_private_key(Path(os.environ["ASC_KEY_PATH"]).read_bytes(), None)
+    now = int(time.time())
+    header = {"alg": "ES256", "kid": os.environ["ASC_KEY_ID"], "typ": "JWT"}
+    claims = {"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now + 1200, "aud": "appstoreconnect-v1"}
+    signing_input = b".".join(b64url(json.dumps(part, separators=(",", ":")).encode()) for part in (header, claims))
+    r, s = decode_dss_signature(key.sign(signing_input, ec.ECDSA(hashes.SHA256())))
+    return (signing_input + b"." + b64url(r.to_bytes(32) + s.to_bytes(32))).decode()
+
+
+def api(method, path, body=None, **query):
+    url = "https://api.appstoreconnect.apple.com" + path
+    if query:
+        url += "?" + urllib.parse.urlencode(query)
+    request = urllib.request.Request(
+        url,
+        method=method,
+        data=json.dumps(body).encode() if body else None,
+        headers={"Authorization": f"Bearer {token()}", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request) as response:
+            payload = response.read()
+    except urllib.error.HTTPError as error:
+        sys.exit(f"{method} {path} failed with {error.code}: {error.read().decode()}")
+    return json.loads(payload) if payload else None
+
+
+def relationship(kind, ids):
+    return {"data": [{"type": kind, "id": i} for i in ids] if isinstance(ids, list) else {"type": kind, "id": ids}}
+
+
+def bundle_record():
+    found = api("GET", "/v1/bundleIds", **{"filter[identifier]": BUNDLE_ID, "limit": 200})["data"]
+    return next((b for b in found if b["attributes"]["identifier"] == BUNDLE_ID), None)
+
+
+def ids():
+    record = bundle_record() or api(
+        "POST",
+        "/v1/bundleIds",
+        {"data": {"type": "bundleIds", "attributes": {"identifier": BUNDLE_ID, "name": BUNDLE_NAME, "platform": "IOS"}}},
+    )["data"]
+    print(f"{BUNDLE_ID}: App ID {record['id']}")
+
+
+def spki(public_key):
+    return public_key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+
+
+def still_valid(not_after):
+    return not_after - RENEW_BEFORE > datetime.now(timezone.utc)
+
+
+def write_private(path, data):
+    path.touch(mode=0o600, exist_ok=True)
+    path.write_bytes(data)
+
+
+def shared_certificate():
+    keys = {}
+    for path in glob.glob(str(CONFIG / "*/signing/distribution.key")):
+        key = serialization.load_pem_private_key(Path(path).read_bytes(), None)
+        keys[spki(key.public_key())] = key
+    best = None
+    listed = api("GET", "/v1/certificates", **{"filter[certificateType]": "DISTRIBUTION", "limit": 200})["data"]
+    for record in listed:
+        certificate = x509.load_der_x509_certificate(base64.b64decode(record["attributes"]["certificateContent"]))
+        key = keys.get(spki(certificate.public_key()))
+        if key and still_valid(certificate.not_valid_after_utc):
+            if not best or certificate.not_valid_after_utc > best[1].not_valid_after_utc:
+                best = (key, certificate, record["id"])
+    if not best:
+        sys.exit(
+            "No live Apple Distribution certificate has its key in ~/.config/*/signing/distribution.key. "
+            "Renew another app's signing (such as Dayline's `scripts/appstore renew`) first."
+        )
+    return best
+
+
+def issuer_of(certificate):
+    access = certificate.extensions.get_extension_for_class(x509.AuthorityInformationAccess).value
+    url = next(d.access_location.value for d in access if d.access_method == AuthorityInformationAccessOID.CA_ISSUERS)
+    with urllib.request.urlopen(url) as response:
+        return x509.load_der_x509_certificate(response.read())
+
+
+def write_p12(key, certificate):
+    password = secrets.token_urlsafe(24)
+    encryption = (
+        serialization.PrivateFormat.PKCS12.encryption_builder()
+        .kdf_rounds(50000)
+        .key_cert_algorithm(pkcs12.PBES.PBESv1SHA1And3KeyTripleDESCBC)
+        .hmac_hash(hashes.SHA1())
+        .build(password.encode())
+    )
+    bundle = pkcs12.serialize_key_and_certificates(
+        b"RustyZoo Fork TestFlight", key, certificate, [issuer_of(certificate)], encryption
+    )
+    write_private(SIGNING_DIR / "distribution.p12", bundle)
+    write_private(SIGNING_DIR / "distribution.p12.password", password.encode())
+
+
+def embedded_plist(profile):
+    start = profile.index(b"<?xml")
+    end = profile.index(b"</plist>", start) + len(b"</plist>")
+    return plistlib.loads(profile[start:end])
+
+
+def usable(profile, certificate):
+    info = embedded_plist(profile)
+    return certificate.public_bytes(serialization.Encoding.DER) in info["DeveloperCertificates"] and still_valid(
+        info["ExpirationDate"].replace(tzinfo=timezone.utc)
+    )
+
+
+def ensure_profile(certificate, certificate_id):
+    for record in api("GET", "/v1/profiles", **{"filter[name]": PROFILE_NAME, "limit": 200})["data"]:
+        content = base64.b64decode(record["attributes"]["profileContent"])
+        if record["attributes"]["profileState"] == "ACTIVE" and usable(content, certificate):
+            return content
+        api("DELETE", f"/v1/profiles/{record['id']}")
+    app_id = bundle_record()
+    if not app_id:
+        sys.exit(f"{BUNDLE_ID} has no App ID. Run `fork/appstore ids` first.")
+    created = api(
+        "POST",
+        "/v1/profiles",
+        {
+            "data": {
+                "type": "profiles",
+                "attributes": {"name": PROFILE_NAME, "profileType": "IOS_APP_STORE"},
+                "relationships": {
+                    "bundleId": relationship("bundleIds", app_id["id"]),
+                    "certificates": relationship("certificates", [certificate_id]),
+                },
+            }
+        },
+    )["data"]
+    print(f"Created profile {PROFILE_NAME}")
+    return base64.b64decode(created["attributes"]["profileContent"])
+
+
+def current_signing():
+    key, certificate, certificate_id = shared_certificate()
+    return key, certificate, ensure_profile(certificate, certificate_id)
+
+
+def write_signing(key, certificate, profile):
+    SIGNING_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    write_p12(key, certificate)
+    PROFILE_FILE.write_bytes(profile)
+
+
+def signing():
+    write_signing(*current_signing())
+    print(f"Signing files are in {SIGNING_DIR}")
+    if not api("GET", "/v1/apps", **{"filter[bundleId]": BUNDLE_ID})["data"]:
+        print(f"App Store Connect has no app for {BUNDLE_ID} yet; create it before the first upload.")
+
+
+def gh(*args, payload=None):
+    return subprocess.run(["gh", *args], input=payload, check=True, capture_output=True).stdout
+
+
+def upload_secrets():
+    gh(
+        "api", "-X", "PUT", f"repos/{REPO}/environments/{ENVIRONMENT}", "--input", "-",
+        payload=json.dumps({"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}).encode(),
+    )
+    policies = json.loads(gh("api", f"repos/{REPO}/environments/{ENVIRONMENT}/deployment-branch-policies"))
+    if not any(p["name"] == BRANCH for p in policies["branch_policies"]):
+        gh("api", "-X", "POST", f"repos/{REPO}/environments/{ENVIRONMENT}/deployment-branch-policies",
+           "-f", f"name={BRANCH}", "-f", "type=branch")
+    values = {
+        "ASC_KEY_ID": os.environ["ASC_KEY_ID"].encode(),
+        "ASC_ISSUER_ID": os.environ["ASC_ISSUER_ID"].encode(),
+        "ASC_KEY_P8": base64.b64encode(Path(os.environ["ASC_KEY_PATH"]).read_bytes()),
+        "SIGNING_P12": base64.b64encode((SIGNING_DIR / "distribution.p12").read_bytes()),
+        "SIGNING_P12_PASSWORD": (SIGNING_DIR / "distribution.p12.password").read_bytes(),
+        "IOS_PROFILE": base64.b64encode(PROFILE_FILE.read_bytes()),
+    }
+    for name, value in values.items():
+        gh("secret", "set", name, "--repo", REPO, "--env", ENVIRONMENT, payload=value)
+        print(f"Set {name} on the {ENVIRONMENT} environment")
+    UPLOADED.write_text(hashlib.sha256(PROFILE_FILE.read_bytes()).hexdigest())
+
+
+def renew():
+    key, certificate, profile = current_signing()
+    if UPLOADED.exists() and UPLOADED.read_text() == hashlib.sha256(profile).hexdigest():
+        return
+    write_signing(key, certificate, profile)
+    upload_secrets()
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="App Store signing for the fork's TestFlight builds. Needs ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH."
+    )
+    commands = {"ids": ids, "signing": signing, "secrets": upload_secrets, "renew": renew}
+    parser.add_argument("command", choices=list(commands))
+    commands[parser.parse_args().command]()
+
+
+main()

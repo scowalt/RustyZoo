@@ -1,0 +1,107 @@
+name: TestFlight (fork)
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ['**.md', 'docs/**', 'changelog/**']
+  schedule:
+    - cron: '23 14 1,15 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-testflight
+
+jobs:
+  upload:
+    if: github.repository == 'scowalt/RustyZoo'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    environment: testflight
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust toolchain and the device target
+        run: |
+          rustup toolchain install --profile minimal
+          rustup target add aarch64-apple-ios
+          rustc --version
+          rustup target list --installed | grep -qx aarch64-apple-ios
+
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83
+        with:
+          tool: cargo-about@0.9.3
+
+      - name: Generate the third-party notices
+        run: |
+          cargo fetch --locked
+          mkdir -p target
+          cargo about generate --offline --locked --no-default-features --features store -o target/THIRD-PARTY-NOTICES.txt packaging/notices/about.hbs
+          [ -s target/THIRD-PARTY-NOTICES.txt ]
+
+      # The fork's profile grants no iCloud container and no Game Center; TestFlight needs beta-reports-active.
+      - name: Use the fork's bundle ID and entitlements
+        run: |
+          sed -i '' 's|<string>com.rustyzoo.game</string>|<string>com.scowalt.rustyzoo</string>|' ios/Info.plist
+          grep -q '<string>com.scowalt.rustyzoo</string>' ios/Info.plist
+          sed -i '' -e 's|\$team\.com\.rustyzoo\.game"|$team.com.scowalt.rustyzoo"|' -e '/icloud-container-environment/d' ios/build.sh
+          grep -qF 'string $team.com.scowalt.rustyzoo"' ios/build.sh
+          rm ios/RustyZoo.entitlements
+          /usr/libexec/PlistBuddy -c 'Add :beta-reports-active bool true' ios/RustyZoo.entitlements
+
+      - name: Import the certificate and the profile
+        id: keychain
+        env:
+          SIGNING_P12: ${{ secrets.SIGNING_P12 }}
+          SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
+          IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
+        run: |
+          umask 077
+          kc=$RUNNER_TEMP/rustyzoo-ios.keychain-db
+          echo "KEYCHAIN=$kc" >> "$GITHUB_ENV"
+          pw=$(openssl rand -hex 24)
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          printf '%s' "$SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$SIGNING_P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$kc" | awk '/Apple Distribution/ { print $2; exit }')
+          [ -n "$identity" ] || { echo "::error title=Signing::no Apple Distribution identity"; exit 1; }
+          printf '%s' "$IOS_PROFILE" | base64 --decode > "$RUNNER_TEMP/rustyzoo-ios.mobileprovision"
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+
+      - name: Build the signed ipa
+        run: |
+          umask 022
+          BUILD="${{ github.run_number }}.${{ github.run_attempt }}" IDENTITY="${{ steps.keychain.outputs.identity }}" \
+            PROFILE="$RUNNER_TEMP/rustyzoo-ios.mobileprovision" ios/build.sh device target/ios-store
+          [ -s target/ios-store/RustyZoo.ipa ]
+
+      - name: Validate and upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          umask 077
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s' "$ASC_KEY_P8" | base64 --decode > ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
+          auth=(--type ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID")
+          xcrun altool --validate-app -f target/ios-store/RustyZoo.ipa "${auth[@]}"
+          xcrun altool --upload-app -f target/ios-store/RustyZoo.ipa "${auth[@]}"
+
+      - name: Delete the keychain and the key
+        if: always() && steps.keychain.outcome != 'skipped'
+        run: |
+          security delete-keychain "$KEYCHAIN" || true
+          rm -rf "$RUNNER_TEMP"/*.p12 "$RUNNER_TEMP/rustyzoo-ios.mobileprovision" ~/.appstoreconnect/private_keys
