@@ -36,6 +36,23 @@ cp "target/$target/release/rustyzoo" "$app/rustyzoo"
 rm -rf "$out/RustyZoo.app.dSYM"
 dsymutil "$app/rustyzoo" -o "$out/RustyZoo.app.dSYM"
 sed -e "s/@VERSION@/$version/g" -e "s/@BUILD@/${BUILD:-$version}/g" -e "s/@PLATFORM@/$platform/" ios/Info.plist > "$app/Info.plist"
+# The SDK and Xcode keys Xcode writes into a device app: App Store Connect refuses an ipa without
+# them (90507 missing DTPlatformName, 90534 unsupported SDK or Xcode version).
+if [ "$kind" = device ]; then
+  sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+  sdk_build=$(xcrun --sdk iphoneos --show-sdk-build-version)
+  xcode=$(xcodebuild -version | sed -n '1s/^Xcode //p')
+  xcode_build=$(xcodebuild -version | sed -n '2s/^Build version //p')
+  IFS=. read -r major minor patch <<EOF
+$xcode
+EOF
+  for entry in "DTPlatformName iphoneos" "DTPlatformVersion $sdk" "DTPlatformBuild $sdk_build" \
+    "DTSDKName iphoneos$sdk" "DTSDKBuild $sdk_build" \
+    "DTXcode $(printf '%d%d%d' "$major" "${minor:-0}" "${patch:-0}")" "DTXcodeBuild $xcode_build" \
+    "DTCompiler com.apple.compilers.llvm.clang.1_0" "BuildMachineOSBuild $(sw_vers -buildVersion)"; do
+    plutil -replace "${entry%% *}" -string "${entry#* }" "$app/Info.plist"
+  done
+fi
 # The icon files are copied (icon-256 is the saved game icon; the 120 and 152 pixel ones are the app icon).
 cp packaging/icon/png/rustyzoo-256.png "$app/icon-256.png"
 cp packaging/icon/png/ios-120.png "$app/AppIcon60x60@2x.png"
