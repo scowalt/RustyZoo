@@ -258,6 +258,10 @@ pub struct App<'a> {
     fired: Pass,
     /// Whether the last pass painted a frame.
     drew: bool,
+    /// The look painted by the last draw tick when a mid-tick `repaint_scroll` has already
+    /// updated `frame`; cleared on the next draw tick so `draw` log hashes match runs without
+    /// mid-tick repaints.
+    scroll_from: Option<Look>,
     /// What the interface did in the last pass (the lines of [`Interface::take_events`]) and the
     /// sounds it asked for.
     ui_events: Vec<String>,
@@ -458,6 +462,7 @@ impl<'a> App<'a> {
             joined: None,
             fired: IDLE,
             drew: false,
+            scroll_from: None,
             ui_events: Vec::new(),
             ui_sounds: Vec::new(),
             ui_actions: Vec::new(),

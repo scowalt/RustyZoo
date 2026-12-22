@@ -124,6 +124,7 @@ impl App<'_> {
                 };
                 game.staged.draw(target, x, y, game.camera.zoom, game.grid);
             }
+            (self.painted, self.stale) = (None, None);
         }
         let image = if shift || self.ui.is_none() {
             &self.frame

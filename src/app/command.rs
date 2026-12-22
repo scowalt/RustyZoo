@@ -82,7 +82,7 @@ pub enum Mouse {
 }
 
 /// What the player does (input 4). The text form is the script format of a headless run:
-/// `scroll DX DY`, `pointer X Y`, `pointer none`, `rotate cw`, `rotate ccw`, `zoom in`,
+/// `scroll DX DY`, `pan DX DY`, `pointer X Y`, `pointer none`, `rotate cw`, `rotate ccw`, `zoom in`,
 /// `zoom out`, `grid` (toggle the tile grid), `devmode` (Ctrl+D), `shift on` and `shift off` (a Shift key goes down or up), `fullscreen on`, `fullscreen off`, `pause`, `space`, `quit` (end the run), `close` (the
 /// window is closed) for the map view, `skip` (any key
 /// or button press, which stops an intro movie), and for the
@@ -103,6 +103,8 @@ pub enum Mouse {
 pub enum Command {
     /// One key-down message of a scroll key: the direction on each axis, -1, 0 or 1.
     Scroll(i32, i32),
+    /// A direct view-pixel scroll (touch pan): pixels to shift the camera on each axis.
+    Pan(i32, i32),
     /// The pointer is at this position in the window, or has left it (or the window is not
     /// active): the edge scroll of the interface pass reads it.
     Pointer(Option<(i32, i32)>),
@@ -180,6 +182,7 @@ impl fmt::Display for Command {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             Command::Scroll(x, y) => write!(f, "scroll {x} {y}"),
+            Command::Pan(x, y) => write!(f, "pan {x} {y}"),
             Command::Pointer(Some((x, y))) => write!(f, "pointer {x} {y}"),
             Command::Pointer(None) => f.write_str("pointer none"),
             Command::Rotate(cw) => write!(f, "rotate {}", if cw { "cw" } else { "ccw" }),
@@ -271,6 +274,7 @@ impl FromStr for Command {
                 }
                 Command::Scroll(x, y)
             }
+            ["pan", x, y] => Command::Pan(number(x)?, number(y)?),
             ["pointer", "none"] => Command::Pointer(None),
             ["pointer", x, y] => Command::Pointer(Some((number(x)?, number(y)?))),
             ["rotate", "cw"] => Command::Rotate(true),

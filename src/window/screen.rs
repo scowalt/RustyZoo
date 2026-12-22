@@ -33,6 +33,8 @@ pub struct Screen {
     display: display::Saved,
     /// The area of the output the picture had at the last [`Screen::area_moved`].
     seen_area: Area,
+    /// Whether the renderer accepted VSync (`SDL_SetRenderVSync(1)`).
+    pub vsync: bool,
 }
 
 /// When the window is fitted to the game size: at once in a window, and when a full screen is
@@ -297,6 +299,17 @@ impl Screen {
             self.size,
         ))
     }
+
+    /// Game pixels per window point along each axis, for 1:1 touch panning.
+    pub fn pan_scale(&self) -> Result<(f32, f32), CliError> {
+        let out = self.canvas.output_size()?;
+        Ok(fullscreen::pan_scale(
+            self.canvas.window().size(),
+            out,
+            self.rect(out),
+            self.size,
+        ))
+    }
 }
 
 /// A part of the output: left, top, width and height in pixels.
@@ -504,6 +517,9 @@ pub fn open(
         .build()?;
     set_icon(&mut window);
     let canvas = sdl3::render::create_renderer(window, None)?;
+    // Sync presents to the display refresh so smooth camera panning never tears or outruns vsync.
+    // SAFETY: `canvas.raw()` is the live SDL_Renderer owned by `canvas`.
+    let vsync = unsafe { sdl3::sys::render::SDL_SetRenderVSync(canvas.raw(), 1) };
     // The game keeps its size; the window may come out another size. Read once the renderer is
     // there: on a phone the window only turns to landscape when it has one.
     let window = canvas.window();
@@ -544,6 +560,7 @@ pub fn open(
         no_smooth: false,
         seen_area,
         display: saved,
+        vsync,
     })
 }
 

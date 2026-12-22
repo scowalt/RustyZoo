@@ -503,10 +503,48 @@ fn the_interface_pass_scrolls_at_the_edge_where_the_pointer_is() {
 }
 
 #[test]
+fn pan_moves_by_exact_pixels_and_repaints_between_draw_ticks_without_changing_draw_logs() {
+    with_app("app-pan", |app, _| {
+        // First draw at t=0.
+        assert!(app.pass(0, &[]).is_some());
+        let start = app.camera().unwrap().scroll;
+        // Between draw ticks (draw_period = 20): pass() does not fire draw, repaint_scroll() does.
+        assert!(app.pass(8, &[Command::Pan(5, -3)]).is_none());
+        assert_eq!(app.camera().unwrap().scroll, (start.0 + 5, start.1 - 3));
+        assert!(app.repaint_scroll().is_some());
+        // Calling repaint_scroll again without moving is a no-op.
+        assert!(app.repaint_scroll().is_none());
+        // At the next draw tick (t=20), draw still logs a frame hash (not `-`) even though
+        // repaint_scroll already painted the pixels.
+        let frame = app.pass(20, &[]).expect("draw tick still reports painted");
+        let hash = format!("{:016x}", frame_hash(frame));
+        let lines = app.log_lines(2, 20);
+        assert!(
+            lines.iter().any(|l| l.contains(&format!("draw {hash}"))),
+            "expected draw hash in {lines:?}"
+        );
+        // Panning away and back to the exact same scroll before the next draw tick logs `draw -`
+        // just as a headless run without mid-tick repaints would.
+        assert!(app.pass(28, &[Command::Pan(4, 2)]).is_none());
+        assert!(app.repaint_scroll().is_some());
+        assert!(app.pass(34, &[Command::Pan(-4, -2)]).is_none());
+        assert!(app.repaint_scroll().is_some());
+        assert!(app.pass(40, &[]).is_none());
+        let lines = app.log_lines(5, 40);
+        assert!(
+            lines.iter().any(|l| l.contains("draw - ")),
+            "expected unchanged draw in {lines:?}"
+        );
+    });
+}
+
+#[test]
 fn commands_have_a_text_form_that_reads_back() {
     for command in [
         Command::Scroll(-1, 1),
         Command::Scroll(0, 0),
+        Command::Pan(-13, 27),
+        Command::Pan(0, 0),
         Command::Pointer(Some((-3, 700))),
         Command::Pointer(None),
         Command::Rotate(true),

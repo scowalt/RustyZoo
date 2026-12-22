@@ -132,6 +132,66 @@ impl Staged {
         }
     }
 
+    /// Shifts `target`, which holds a drawing of `self` at `old` for the same `zoom` and `grid`,
+    /// to `new`: copies the surviving pixels in place and redraws only the newly exposed edge
+    /// strips. Falls back to [`Staged::draw`] when the move covers more than half of `target`.
+    pub(crate) fn scroll(
+        &self,
+        target: &mut Framebuffer,
+        old: (i32, i32),
+        new: (i32, i32),
+        zoom: i32,
+        grid: bool,
+    ) {
+        let (dx, dy) = (
+            i64::from(new.0) - i64::from(old.0),
+            i64::from(new.1) - i64::from(old.1),
+        );
+        if (dx, dy) == (0, 0) {
+            return;
+        }
+        let (w, h) = (i64::from(target.width), i64::from(target.height));
+        if w == 0 || h == 0 || dx.abs() >= w || dy.abs() >= h {
+            return self.draw(target, new.0, new.1, zoom, grid);
+        }
+        let kept = (w - dx.abs()) * (h - dy.abs());
+        if kept * 2 < w * h {
+            return self.draw(target, new.0, new.1, zoom, grid);
+        }
+        let copy_w = (w - dx.abs()) as usize;
+        let src_x = dx.max(0) as usize * 4;
+        let dst_x = (-dx).max(0) as usize * 4;
+        let row_bytes = copy_w * 4;
+        let stride = target.width as usize * 4;
+        let shift_row = |pixels: &mut [u8], src_y: usize, dst_y: usize| {
+            let src = src_y * stride + src_x;
+            pixels.copy_within(src..src + row_bytes, dst_y * stride + dst_x);
+        };
+        if dy >= 0 {
+            for dst_y in 0..(h - dy) as usize {
+                shift_row(&mut target.pixels, dst_y + dy as usize, dst_y);
+            }
+        } else {
+            for dst_y in ((-dy) as usize..h as usize).rev() {
+                shift_row(&mut target.pixels, (dst_y as i64 + dy) as usize, dst_y);
+            }
+        }
+        let mut strips = Vec::with_capacity(2);
+        if dy > 0 {
+            strips.push([0, (h - dy) as i32, w as i32, h as i32]);
+        } else if dy < 0 {
+            strips.push([0, 0, w as i32, (-dy) as i32]);
+        }
+        let y0 = if dy < 0 { (-dy) as i32 } else { 0 };
+        let y1 = if dy > 0 { (h - dy) as i32 } else { h as i32 };
+        if dx > 0 {
+            strips.push([(w - dx) as i32, y0, w as i32, y1]);
+        } else if dx < 0 {
+            strips.push([0, y0, (-dx) as i32, y1]);
+        }
+        self.redraw(target, new.0, new.1, zoom, grid, &strips);
+    }
+
     /// The other pictures, in paint order, with the number of tiles before each (`grid` as in
     /// [`Staged::draw`]), by their print.
     pub(super) fn others(&self, grid: bool) -> Vec<(u64, usize, usize)> {
