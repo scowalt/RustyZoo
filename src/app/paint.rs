@@ -10,9 +10,9 @@ impl App<'_> {
         let look = self.look();
         let moved = self.painted != look;
         let stale = std::mem::take(&mut self.stale);
-        let pending = std::mem::take(&mut self.draw_pending);
+        let log_moved = std::mem::take(&mut self.scroll_from).is_some_and(|was| Some(was) != look);
         if !moved && stale.is_none() && !self.ui.as_ref().is_some_and(Interface::dirty) {
-            return pending;
+            return log_moved;
         }
         // The one place that draws the map; the zoom of the camera applies here.
         let target = match self.ui {
@@ -83,9 +83,10 @@ impl App<'_> {
         if self.fired.draw || (nz, nr, ng) != (z, r, g) || now == old {
             return None;
         }
+        let saved = self.scroll_from.or(self.painted);
         let drew = self.paint();
         if drew {
-            self.draw_pending = true;
+            self.scroll_from = saved;
         }
         drew.then_some(&self.frame)
     }
@@ -177,6 +178,8 @@ impl App<'_> {
                     self.stale.get_or_insert_default().extend(rects)
                 }
                 (true, None) => (self.painted, self.stale) = (None, None),
+                (false, Some(rects)) if rects.is_empty() => {}
+                (false, _) => (self.painted, self.stale) = (None, None),
                 _ => {}
             }
             game.extra = want;

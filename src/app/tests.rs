@@ -523,6 +523,18 @@ fn pan_moves_by_exact_pixels_and_repaints_between_draw_ticks_without_changing_dr
             lines.iter().any(|l| l.contains(&format!("draw {hash}"))),
             "expected draw hash in {lines:?}"
         );
+        // Panning away and back to the exact same scroll before the next draw tick logs `draw -`
+        // just as a headless run without mid-tick repaints would.
+        assert!(app.pass(28, &[Command::Pan(4, 2)]).is_none());
+        assert!(app.repaint_scroll().is_some());
+        assert!(app.pass(34, &[Command::Pan(-4, -2)]).is_none());
+        assert!(app.repaint_scroll().is_some());
+        assert!(app.pass(40, &[]).is_none());
+        let lines = app.log_lines(5, 40);
+        assert!(
+            lines.iter().any(|l| l.contains("draw - ")),
+            "expected unchanged draw in {lines:?}"
+        );
     });
 }
 

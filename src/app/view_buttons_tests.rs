@@ -376,3 +376,24 @@ fn a_game_that_opens_starts_with_everything_shown_and_the_buttons_selected() {
         }
     });
 }
+
+#[test]
+fn a_snapshot_after_a_scroll_does_not_double_shift_the_map_on_the_next_paint() {
+    let dir = TempDir::new("view-snap-scroll");
+    let shots = dir.0.join("shots");
+    TEST_FOLDER.with(|f| *f.borrow_mut() = Some(shots.clone()));
+    play("view-snap-scroll", "", |s| {
+        stock(s);
+        // Pan and take a non-Shift snapshot in the same pass before the draw timer paints.
+        s.pass(&[Command::Pan(12, 8), Command::Key(Key::P, true, false)]);
+        let game = s.app.game.as_ref().unwrap();
+        let (x, y) = game.camera.scroll;
+        let mut want = Framebuffer::new(s.app.map.width, s.app.map.height);
+        game.staged
+            .draw(&mut want, x, y, game.camera.zoom, game.grid);
+        assert!(
+            s.app.map.pixels == want.pixels,
+            "map framebuffer must match Staged::draw after scroll + snapshot"
+        );
+    });
+}

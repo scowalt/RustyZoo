@@ -871,7 +871,7 @@ fn check_windows(
 
 #[test]
 fn staged_scroll_matches_full_draw_across_directions_and_zooms() {
-    let install = cache_install("render-scroll", frame_file());
+    let install = cache_install_with("render-scroll", frame_file(), &grid_members());
     let vfs = Vfs::open(&install.0).unwrap();
     let catalogue = Catalogue::load(&vfs).unwrap();
     let zoo = Zoo {
@@ -882,31 +882,33 @@ fn staged_scroll_matches_full_draw_across_directions_and_zooms() {
     };
     let mut renderer = MapRenderer::new(&vfs, &catalogue);
     let staged = renderer.stage(&zoo, 0, false).unwrap();
-    for zoom in [-2, 0, 2] {
-        let mut canvas = Framebuffer::new(120, 90);
-        let mut pos = (10, -20);
-        staged.draw(&mut canvas, pos.0, pos.1, zoom, false);
-        for (dx, dy) in [
-            (7, 0),
-            (-11, 0),
-            (0, 9),
-            (0, -13),
-            (15, 11),
-            (-17, 13),
-            (19, -7),
-            (-5, -19),
-            (80, 60),
-            (-200, 0),
-        ] {
-            let next = (pos.0 + dx, pos.1 + dy);
-            staged.scroll(&mut canvas, pos, next, zoom, false);
-            let mut want = Framebuffer::new(120, 90);
-            staged.draw(&mut want, next.0, next.1, zoom, false);
-            assert!(
-                canvas.pixels == want.pixels,
-                "zoom {zoom} from {pos:?} by ({dx}, {dy})"
-            );
-            pos = next;
+    for grid in [false, true] {
+        for zoom in [-2, 0, 2] {
+            let mut canvas = Framebuffer::new(120, 90);
+            let mut pos = (10, -20);
+            staged.draw(&mut canvas, pos.0, pos.1, zoom, grid);
+            for (dx, dy) in [
+                (7, 0),
+                (-11, 0),
+                (0, 9),
+                (0, -13),
+                (15, 11),
+                (-17, 13),
+                (19, -7),
+                (-5, -19),
+                (80, 60),
+                (-200, 0),
+            ] {
+                let next = (pos.0 + dx, pos.1 + dy);
+                staged.scroll(&mut canvas, pos, next, zoom, grid);
+                let mut want = Framebuffer::new(120, 90);
+                staged.draw(&mut want, next.0, next.1, zoom, grid);
+                assert!(
+                    canvas.pixels == want.pixels,
+                    "grid {grid} zoom {zoom} from {pos:?} by ({dx}, {dy})"
+                );
+                pos = next;
+            }
         }
     }
 }
