@@ -115,6 +115,23 @@ pub fn pointer(
     )
 }
 
+/// Game pixels per window point along each axis, matching [`pointer`]: multiplying a finger
+/// displacement in window points by this ratio moves the map 1:1 under the finger.
+pub fn pan_scale(
+    points: (u32, u32),
+    out: (u32, u32),
+    rect: (f32, f32, f32, f32),
+    game: (u32, u32),
+) -> (f32, f32) {
+    let axis = |points: u32, out: u32, len: f32, game: u32| {
+        (out as f32 / points.max(1) as f32) * (game as f32 / len.max(1.0))
+    };
+    (
+        axis(points.0, out.0, rect.2, game.0),
+        axis(points.1, out.1, rect.3, game.1),
+    )
+}
+
 /// The rectangle `game` (left, top, width, height in pixels of the game) in points of the window
 /// (`points`), the inverse of [`pointer`]: the smallest whole-point rectangle that holds it, cut at
 /// the window. `None` when nothing of it is in the window.
@@ -158,6 +175,35 @@ mod tests {
         // A tall output: bars above and below.
         assert_eq!(fit((800, 1000), (800, 600)), (0.0, 200.0, 800.0, 600.0));
         // A display smaller than the game: scaled down to fit, never to 0.
+        assert_eq!(
+            pan_scale(
+                (1024, 768),
+                (1024, 768),
+                (0.0, 0.0, 1024.0, 768.0),
+                (1024, 768)
+            ),
+            (1.0, 1.0)
+        );
+        // iPad Pro 2x Retina with 2x UI scale: 1 window point == 1 game pixel.
+        assert_eq!(
+            pan_scale(
+                (1194, 834),
+                (2388, 1668),
+                (0.0, 0.0, 2388.0, 1668.0),
+                (1194, 834)
+            ),
+            (1.0, 1.0)
+        );
+        // iPhone 3x Retina with 1.5x UI scale: 1 window point == 2 game pixels.
+        assert_eq!(
+            pan_scale(
+                (800, 400),
+                (2400, 1200),
+                (0.0, 0.0, 2400.0, 1200.0),
+                (1600, 800)
+            ),
+            (2.0, 2.0)
+        );
         assert_eq!(fit((640, 480), (1280, 960)), (0.0, 0.0, 640.0, 480.0));
         assert_eq!(fit((0, 0), (800, 600)).2, 0.0);
         assert_eq!(fit((100, 100), (0, 0)).2, 100.0, "no division by 0");

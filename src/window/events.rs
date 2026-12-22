@@ -94,6 +94,10 @@ pub struct State {
     pub interface: bool,
     /// The mouse messages of the left button, the right button's release, the pointer and the wheel, in order.
     pub mouse: Vec<Raw>,
+    /// Accumulated touch pan delta in window points for the current turn.
+    pub pan: (f32, f32),
+    /// Sub-pixel game-pixel remainder carried across turns while panning or coasting.
+    pub pan_carry: (f32, f32),
     /// A script drives the run: the real mouse is ignored, as a headless run has none (its
     /// moves and clicks would land between the script's `mouse` and `down`).
     pub scripted: bool,
@@ -347,8 +351,46 @@ impl State {
                 Gesture::Double(x, y) => self.mouse.push(Raw::Double(x, y)),
                 Gesture::Zoom(zoom_in) => commands.push(Command::Zoom(zoom_in)),
                 Gesture::Rotate(clockwise) => commands.push(Command::Rotate(clockwise)),
-                Gesture::Scroll(x, y) => commands.push(Command::Scroll(x, y)),
+                Gesture::Pan(dx, dy) => {
+                    self.pan.0 += dx;
+                    self.pan.1 += dy;
+                }
             }
+        }
+    }
+
+    /// Turns the touch pan accumulated this turn into at most one pixel-level `Command::Pan`,
+    /// scaled by `scale` (game pixels per window point), carrying sub-pixel remainder across turns
+    /// while a finger is down or coasting. A scripted run drops it.
+    pub fn pan_command(&mut self, scale: (f32, f32), commands: &mut Vec<Command>) {
+        let (px, py) = std::mem::take(&mut self.pan);
+        if self.scripted {
+            self.pan_carry = (0.0, 0.0);
+            return;
+        }
+        if px != 0.0 || py != 0.0 {
+            let sx = if scale.0.is_finite() && scale.0 > 0.0 {
+                scale.0
+            } else {
+                1.0
+            };
+            let sy = if scale.1.is_finite() && scale.1 > 0.0 {
+                scale.1
+            } else {
+                1.0
+            };
+            self.pan_carry.0 += px * sx;
+            self.pan_carry.1 += py * sy;
+            let dx = (self.pan_carry.0.trunc() as i32).clamp(-4096, 4096);
+            let dy = (self.pan_carry.1.trunc() as i32).clamp(-4096, 4096);
+            self.pan_carry.0 = (self.pan_carry.0 - dx as f32).clamp(-1.0, 1.0);
+            self.pan_carry.1 = (self.pan_carry.1 - dy as f32).clamp(-1.0, 1.0);
+            if dx != 0 || dy != 0 {
+                commands.push(Command::Pan(dx, dy));
+            }
+        }
+        if !self.touch.busy() && !self.touch.coasting() {
+            self.pan_carry = (0.0, 0.0);
         }
     }
 

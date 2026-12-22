@@ -8,6 +8,9 @@ use super::events::State;
 /// The most the loop spins at the end of a wait, in milliseconds, however late a wait was.
 const MAX_SLACK_MS: f64 = 12.0;
 
+/// Cap on the wait while a flick is coasting without a VSync-paced present (~120 Hz).
+const COAST_WAIT_MS: u64 = 8;
+
 /// How far the waits overshot lately, in milliseconds.
 #[derive(Default)]
 pub struct Wait {
@@ -18,7 +21,8 @@ impl Wait {
     /// Waits for an event until shortly before a timer is due, then polls until it is: a timed
     /// wait alone overshoots by milliseconds on some systems. The margin follows how far the
     /// waits overshot lately, so a precise system spins for a millisecond only. `start` is the
-    /// tick of the first pass.
+    /// tick of the first pass. When `paced` is true, the preceding `present()` already blocked
+    /// until VSync, so an active touch coast does not sleep again.
     pub fn next(
         &mut self,
         pump: &mut EventPump,
@@ -26,11 +30,20 @@ impl Wait {
         start: u64,
         state: &mut State,
         commands: &mut Vec<Command>,
+        paced: bool,
     ) {
-        // A held stick moves the pointer or scrolls every few milliseconds.
+        if state.touch.coasting() && paced {
+            if let Some(event) = pump.poll_event() {
+                state.note(event, commands);
+            }
+            return;
+        }
+        // A held stick or an unpaced touch coast steps every few milliseconds.
         let now = sdl3::timer::ticks() - start;
         let held = state.pad.as_ref().is_some_and(super::pad::Pad::held);
-        let cap = if held {
+        let cap = if state.touch.coasting() {
+            COAST_WAIT_MS
+        } else if held {
             super::pad::HELD_WAIT_MS
         } else {
             u64::MAX

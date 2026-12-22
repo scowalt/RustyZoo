@@ -491,6 +491,7 @@ impl Play<'_> {
             commands.push(Command::Open(Box::leak(path.into_boxed_str())));
         }
         state.mouse_commands(|at| screen.pointer(at), commands)?;
+        state.pan_command(screen.pan_scale()?, commands);
         // Without the focus the sound is silent, the voices running on.
         sound.focus(focused(screen.canvas.window().window_flags().into()));
         // Minimised or hidden: nothing runs until something happens (a close request still
@@ -547,7 +548,13 @@ impl Play<'_> {
                 texture.update(None, &frame.pixels, size.0 as usize * 4)?;
                 true
             }
-            None => false,
+            None => match self.app.repaint_scroll() {
+                Some(frame) => {
+                    texture.update(None, &frame.pixels, size.0 as usize * 4)?;
+                    true
+                }
+                None => false,
+            },
         };
         commands.clear();
         self.typing
@@ -583,11 +590,18 @@ impl Play<'_> {
             return Ok((false, 0));
         }
         if BLOCKS {
-            self.wait.next(pump, &self.app, self.start, state, commands);
+            let paced = screen.vsync && painted;
+            self.wait
+                .next(pump, &self.app, self.start, state, commands, paced);
             return Ok((true, 0));
         }
         let now = sdl3::timer::ticks() - self.start;
-        Ok((true, self.app.next_due(now)))
+        let next = if state.touch.coasting() {
+            self.app.next_due(now).min(8)
+        } else {
+            self.app.next_due(now)
+        };
+        Ok((true, next))
     }
 }
 

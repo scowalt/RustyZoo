@@ -10,8 +10,9 @@ impl App<'_> {
         let look = self.look();
         let moved = self.painted != look;
         let stale = std::mem::take(&mut self.stale);
+        let pending = std::mem::take(&mut self.draw_pending);
         if !moved && stale.is_none() && !self.ui.as_ref().is_some_and(Interface::dirty) {
-            return false;
+            return pending;
         }
         // The one place that draws the map; the zoom of the camera applies here.
         let target = match self.ui {
@@ -22,9 +23,26 @@ impl App<'_> {
             && (moved || stale.is_some())
         {
             let (x, y) = game.camera.scroll;
-            match moved {
-                true => game.staged.draw(target, x, y, game.camera.zoom, game.grid),
-                false => game.staged.redraw(
+            let old_scroll = match self.painted {
+                Some((old, z, r, g))
+                    if moved
+                        && stale.is_none()
+                        && z == game.camera.zoom
+                        && r == game.camera.rotation
+                        && g == game.grid
+                        && old != (x, y) =>
+                {
+                    Some(old)
+                }
+                _ => None,
+            };
+            match (moved, old_scroll) {
+                (true, Some(old)) => {
+                    game.staged
+                        .scroll(target, old, (x, y), game.camera.zoom, game.grid);
+                }
+                (true, None) => game.staged.draw(target, x, y, game.camera.zoom, game.grid),
+                (false, _) => game.staged.redraw(
                     target,
                     x,
                     y,
@@ -54,6 +72,22 @@ impl App<'_> {
             }
         }
         true
+    }
+
+    /// Repaints the camera's new scroll position immediately between draw ticks so touch panning
+    /// and coasting present at display refresh rate without advancing timers, animations, staging,
+    /// or log lines.
+    pub fn repaint_scroll(&mut self) -> Option<&Framebuffer> {
+        let (old, z, r, g) = self.painted?;
+        let (now, nz, nr, ng) = self.look()?;
+        if self.fired.draw || (nz, nr, ng) != (z, r, g) || now == old {
+            return None;
+        }
+        let drew = self.paint();
+        if drew {
+            self.draw_pending = true;
+        }
+        drew.then_some(&self.frame)
     }
 
     /// Stages the map again when an edit changed the world since the last draw: the picture is

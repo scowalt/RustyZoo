@@ -263,7 +263,8 @@ fn fingers_click_and_scroll_and_the_mouse_they_make_is_dropped() {
     };
     state.note(moved(1, 0.64), &mut commands);
     state.note(moved(2, 0.64), &mut commands);
-    assert_eq!(commands, [Command::Scroll(-1, 0), Command::Scroll(-1, 0)]);
+    state.pan_command((1.0, 1.0), &mut commands);
+    assert_eq!(commands, [Command::Pan(-128, 0)]);
     // Without an interface fingers do nothing.
     let mut idle = State {
         points: (200.0, 100.0),
@@ -582,19 +583,61 @@ fn the_gestures_of_a_tablet_become_the_games_commands() {
             Gesture::Zoom(true),
             Gesture::Rotate(false),
             Gesture::Double(3.0, 4.0),
-            Gesture::Scroll(1, 0),
+            Gesture::Pan(12.5, -3.25),
         ],
         &mut commands,
     );
+    state.pan_command((2.0, 2.0), &mut commands);
     assert_eq!(
         commands,
         [
             Command::Zoom(true),
             Command::Rotate(false),
-            Command::Scroll(1, 0)
+            Command::Pan(25, -6),
         ]
     );
     assert_eq!(state.mouse, [Raw::Double(3.0, 4.0)]);
+}
+
+#[test]
+fn subpixel_touch_pans_carry_across_turns_without_losing_movement() {
+    let mut state = State {
+        interface: true,
+        points: (200.0, 100.0),
+        ..State::default()
+    };
+    state.touch.target = touch::Target::Map;
+    let mut commands = Vec::new();
+    // Hold a finger down and nudge 0.4 points per turn at 1.0 scale:
+    // 0.4 -> 0, 0.8 -> 0, 1.2 -> 1 (0.2 left), 0.6 -> 0, 1.0 -> 1.
+    state.gestures(vec![Gesture::Pan(0.4, 0.0)], &mut commands);
+    // Keep touch busy so pan_carry persists across turns.
+    state.note(
+        Event::FingerDown {
+            timestamp: 0,
+            touch_id: 1,
+            finger_id: 1,
+            x: 0.5,
+            y: 0.5,
+            dx: 0.0,
+            dy: 0.0,
+            pressure: 1.0,
+            window_id: 1,
+        },
+        &mut commands,
+    );
+    state.pan_command((1.0, 1.0), &mut commands);
+    assert!(commands.is_empty());
+    state.gestures(vec![Gesture::Pan(0.4, 0.0)], &mut commands);
+    state.pan_command((1.0, 1.0), &mut commands);
+    assert!(commands.is_empty());
+    state.gestures(vec![Gesture::Pan(0.4, 0.0)], &mut commands);
+    state.pan_command((1.0, 1.0), &mut commands);
+    assert_eq!(commands, [Command::Pan(1, 0)]);
+    commands.clear();
+    state.gestures(vec![Gesture::Pan(0.8, 0.0)], &mut commands);
+    state.pan_command((1.0, 1.0), &mut commands);
+    assert_eq!(commands, [Command::Pan(1, 0)]);
 }
 
 #[test]
@@ -616,8 +659,9 @@ fn once_the_pencil_has_been_used_a_finger_on_a_tool_pans_and_the_pencil_drags() 
     state.note(pen(2, 5.0, 5.0, 120), &mut commands);
     state.mouse.clear();
     drag(&mut state, &mut commands, 2);
+    state.pan_command((1.0, 1.0), &mut commands);
     assert!(!state.mouse.contains(&Raw::Down(0.0, 50.0)));
-    assert_eq!(commands, [Command::Scroll(-1, 0)]);
+    assert_eq!(commands, [Command::Pan(-70, 0)]);
     // And the Pencil still drags.
     state.mouse.clear();
     state.note(pen(0, 10.0, 10.0, 300), &mut commands);

@@ -106,45 +106,34 @@ fn a_finger_that_leaves_the_slop_drags_with_the_left_button() {
 }
 
 #[test]
-fn two_fingers_scroll_a_step_for_each_64_points_and_the_view_follows_them() {
+fn two_fingers_pan_pixel_for_pixel_and_the_view_follows_them() {
     let mut t = Touch::default();
     run(
         &mut t,
         &[at(DOWN, 1, 100.0, 100.0, 0), at(DOWN, 2, 400.0, 100.0, 5)],
     );
-    // Both fingers 50 points to the right: the middle moves 50.
+    // Both fingers 5 points to the right: immediate 5-point pan, no 64-point wait.
     let out = run(
         &mut t,
-        &[at(MOVE, 1, 150.0, 100.0, 10), at(MOVE, 2, 450.0, 100.0, 10)],
+        &[at(MOVE, 1, 105.0, 100.0, 10), at(MOVE, 2, 405.0, 100.0, 10)],
     );
-    assert!(out.is_empty(), "50 points are not a step");
-    // 50 more: 100 in all, one step, 36 left over.
+    assert_eq!(out, [Pan(-2.5, 0.0), Pan(-2.5, 0.0)]);
+    // Down by 12 each.
     let out = run(
         &mut t,
-        &[at(MOVE, 1, 200.0, 100.0, 15), at(MOVE, 2, 500.0, 100.0, 15)],
+        &[at(MOVE, 1, 105.0, 112.0, 20), at(MOVE, 2, 405.0, 112.0, 20)],
     );
-    assert_eq!(out, [Scroll(-1, 0)]);
-    // Down by 80 each.
+    assert_eq!(out, [Pan(0.0, -6.0), Pan(0.0, -6.0)]);
+    // Back to the left by 10 each.
     let out = run(
         &mut t,
-        &[at(MOVE, 1, 200.0, 180.0, 20), at(MOVE, 2, 500.0, 180.0, 20)],
+        &[at(MOVE, 1, 95.0, 112.0, 30), at(MOVE, 2, 395.0, 112.0, 30)],
     );
-    assert_eq!(out, [Scroll(0, -1)]);
-    // To the left by 100 each: the 36 left over make -64.
-    let out = run(
-        &mut t,
-        &[at(MOVE, 1, 150.0, 180.0, 30), at(MOVE, 2, 450.0, 180.0, 30)],
-    );
-    assert!(out.is_empty());
-    let out = run(
-        &mut t,
-        &[at(MOVE, 1, 100.0, 180.0, 31), at(MOVE, 2, 400.0, 180.0, 31)],
-    );
-    assert_eq!(out, [Scroll(1, 0)]);
+    assert_eq!(out, [Pan(5.0, 0.0), Pan(5.0, 0.0)]);
 }
 
 #[test]
-fn a_diagonal_scroll_goes_on_both_axes() {
+fn a_diagonal_pan_moves_on_both_axes() {
     let mut t = Touch::default();
     run(
         &mut t,
@@ -152,9 +141,9 @@ fn a_diagonal_scroll_goes_on_both_axes() {
     );
     let out = run(
         &mut t,
-        &[at(MOVE, 1, 128.0, 64.0, 5), at(MOVE, 2, 128.0, 64.0, 5)],
+        &[at(MOVE, 1, 20.0, 10.0, 5), at(MOVE, 2, 20.0, 10.0, 5)],
     );
-    assert_eq!(out, [Scroll(-1, 0), Scroll(-1, -1)]);
+    assert_eq!(out, [Pan(-10.0, -5.0), Pan(-10.0, -5.0)]);
 }
 
 #[test]
@@ -204,7 +193,7 @@ fn lifting_one_of_three_fingers_gives_no_stray_scroll() {
     let out = run(&mut t, &[at(MOVE, 2, 0.0, 0.0, 10)]);
     assert!(out.is_empty(), "{out:?}");
     let out = run(&mut t, &[at(MOVE, 3, 528.0, 0.0, 15)]);
-    assert_eq!(out, [Scroll(-1, 0)], "64 points of the new pair's middle");
+    assert_eq!(out, [Pan(-64.0, 0.0)], "64 points of the new pair's middle");
 }
 
 #[test]
@@ -265,8 +254,11 @@ fn a_position_that_is_not_a_number_or_is_huge_stays_in_bounds() {
         &mut t,
         &[at(MOVE, 1, 1e30, -1e30, 1), at(MOVE, 2, 1e30, -1e30, 1)],
     );
-    assert!(out.len() <= 2 * MAX_STEPS as usize);
-    assert!(out.iter().all(|g| matches!(g, Scroll(..))));
+    assert_eq!(out.len(), 2);
+    assert!(out.iter().all(|g| matches!(
+        *g,
+        Pan(x, y) if x.is_finite() && y.is_finite() && x.abs() <= MAX_PAN && y.abs() <= MAX_PAN
+    )));
     // Time that goes backwards, or a zero time, makes no long press early.
     let mut t = Touch::default();
     let mut out = run(&mut t, &[at(DOWN, 1, 0.0, 0.0, 1000)]);
@@ -313,19 +305,20 @@ fn on(target: Target, pencil_used: bool) -> Touch {
 #[test]
 fn a_finger_pans_the_map_when_no_tool_is_held() {
     let mut t = on(Target::Map, false);
+    // Crossing SLOP (10) to +15 pans smoothly by 5 points (no 10-point jump).
     let out = run(
         &mut t,
-        &[at(DOWN, 1, 100.0, 100.0, 0), at(MOVE, 1, 150.0, 100.0, 10)],
+        &[at(DOWN, 1, 100.0, 100.0, 0), at(MOVE, 1, 115.0, 100.0, 10)],
     );
-    assert_eq!(out, [Move(100.0, 100.0)], "50 points are not a step");
-    // The first 50 count: 50 more make 100, one step, the view going the other way.
-    let out = run(&mut t, &[at(MOVE, 1, 200.0, 100.0, 20)]);
-    assert_eq!(out, [Scroll(-1, 0)]);
+    assert_eq!(out, [Move(100.0, 100.0), Pan(-5.0, 0.0)]);
+    // Small moves pan immediately pixel-for-pixel.
+    let out = run(&mut t, &[at(MOVE, 1, 122.0, 100.0, 20)]);
+    assert_eq!(out, [Pan(-7.0, 0.0)]);
     let out = run(
         &mut t,
-        &[at(MOVE, 1, 200.0, 164.0, 30), at(UP, 1, 200.0, 164.0, 40)],
+        &[at(MOVE, 1, 122.0, 110.0, 30), at(UP, 1, 122.0, 110.0, 40)],
     );
-    assert_eq!(out, [Scroll(0, -1)], "no button, no click");
+    assert_eq!(out, [Pan(0.0, -10.0)], "no button, no click");
     // Held still afterwards, a pan is never a long press.
     let mut out = run(
         &mut t,
@@ -348,6 +341,68 @@ fn a_finger_pans_the_map_when_no_tool_is_held() {
 }
 
 #[test]
+fn a_fast_flick_coasts_smoothly_and_a_slow_drag_or_tap_stops_immediately() {
+    // Fast flick to the right (~1000 pt/s): glides on subsequent ticks and comes to rest.
+    let mut t = on(Target::Map, false);
+    run(
+        &mut t,
+        &[
+            at(DOWN, 1, 100.0, 100.0, 0),
+            at(MOVE, 1, 120.0, 100.0, 16),
+            at(MOVE, 1, 140.0, 100.0, 32),
+            at(MOVE, 1, 160.0, 100.0, 48),
+            at(UP, 1, 160.0, 100.0, 56),
+        ],
+    );
+    assert!(t.coasting());
+    let mut total = 0.0f32;
+    let mut ms = 56;
+    while t.coasting() && ms < 2000 {
+        ms += 16;
+        let mut out = Vec::new();
+        t.tick(ms, &mut out);
+        for g in out {
+            if let Pan(dx, dy) = g {
+                assert!(
+                    dx < 0.0 && dy == 0.0,
+                    "glides in scroll direction: {dx}, {dy}"
+                );
+                total += dx;
+            }
+        }
+    }
+    assert!(!t.coasting(), "coast came to rest");
+    assert!(total < -100.0, "glided meaningfully: {total}");
+
+    // Touching down during a coast stops it immediately.
+    let mut t = on(Target::Map, false);
+    run(
+        &mut t,
+        &[
+            at(DOWN, 1, 100.0, 100.0, 0),
+            at(MOVE, 1, 130.0, 100.0, 16),
+            at(MOVE, 1, 160.0, 100.0, 32),
+            at(UP, 1, 160.0, 100.0, 40),
+        ],
+    );
+    assert!(t.coasting());
+    run(&mut t, &[at(DOWN, 2, 160.0, 100.0, 50)]);
+    assert!(!t.coasting());
+
+    // Pausing before lifting stops dead with no coast.
+    let mut t = on(Target::Map, false);
+    run(
+        &mut t,
+        &[
+            at(DOWN, 1, 100.0, 100.0, 0),
+            at(MOVE, 1, 160.0, 100.0, 32),
+            at(UP, 1, 160.0, 100.0, 200),
+        ],
+    );
+    assert!(!t.coasting());
+}
+
+#[test]
 fn a_finger_drags_the_held_tool_until_the_pencil_has_been_used() {
     let drag = |t: &mut Touch| {
         run(
@@ -361,10 +416,10 @@ fn a_finger_drags_the_held_tool_until_the_pencil_has_been_used() {
     };
     let out = drag(&mut on(Target::Tool, false));
     assert!(out.contains(&Press(0.0, 0.0)) && out.contains(&Release(100.0, 0.0)));
-    assert!(!out.iter().any(|g| matches!(g, Scroll(..))));
+    assert!(!out.iter().any(|g| matches!(g, Pan(..))));
     // Once the Pencil has been used the finger pans.
     let out = drag(&mut on(Target::Tool, true));
-    assert_eq!(out, [Move(0.0, 0.0), Scroll(-1, 0)]);
+    assert_eq!(out, [Move(0.0, 0.0), Pan(-90.0, 0.0)]);
     // Off the map a finger always drags with the left button: a scroll bar still works.
     for used in [false, true] {
         let out = drag(&mut on(Target::Panel, used));
@@ -388,7 +443,7 @@ fn pair(t: &mut Touch, gap: f32, degrees: f32, ms: u64) -> Vec<Gesture> {
         ],
     )
     .into_iter()
-    .filter(|g| !matches!(g, Scroll(..)))
+    .filter(|g| !matches!(g, Pan(..)))
     .collect()
 }
 
