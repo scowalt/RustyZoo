@@ -551,6 +551,7 @@ fn commands_have_a_text_form_that_reads_back() {
         Command::Rotate(false),
         Command::Zoom(true),
         Command::Zoom(false),
+        Command::Scale(640, -3, 12_345),
         Command::Grid,
         Command::DevMode,
         Command::Fullscreen(true),
