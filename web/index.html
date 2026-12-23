@@ -62,9 +62,10 @@
   footer .links { display: flex; flex-wrap: wrap; gap: 6px 16px; }
   #play { min-width: 9rem; margin-left: auto; font-size: 1.15rem; }
   /* While the game runs the page is the viewport: no scrollbars. The game sits in a wooden frame under a slim
-     header; its canvas keeps the game's size, scaled down (ratio kept) when the frame is smaller. */
+     header; its canvas keeps the game's size, scaled down (ratio kept) when the frame is smaller. Fingers beside
+     the canvas do not zoom the page: it would stay larger than the screen. */
   html.playing, html.playing body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
-  #game { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px 16px;
+  #game { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px 16px; touch-action: none;
     background: var(--paper) radial-gradient(var(--dot) 1px, transparent 1.3px) 0 0 / 5px 5px; }
   #game > header { margin: 0; padding: 4px 12px; }
   #game > header img { width: 28px; height: 28px; }
