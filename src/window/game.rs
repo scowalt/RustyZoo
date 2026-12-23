@@ -498,6 +498,7 @@ impl Play<'_> {
         }
         state.mouse_commands(|at| screen.pointer(at), commands)?;
         state.pan_command(screen.pan_scale()?, commands);
+        state.scale_command(|at| screen.pointer(at), commands)?;
         // Without the focus the sound is silent, the voices running on.
         sound.focus(focused(screen.canvas.window().window_flags().into()));
         // Minimised or hidden: nothing runs until something happens (a close request still
@@ -582,6 +583,7 @@ impl Play<'_> {
         // A button of the options window may have switched them too.
         state.alternate = self.app.alternate_cursors();
         state.touch.target = self.app.finger_target();
+        state.touch.scale = self.app.scale();
         self.shown |= painted;
         let exposed = self.shown && take(&mut state.exposed);
         show_pass((screen, texture), self.app.frame(), (painted, exposed))?;

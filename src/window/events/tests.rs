@@ -580,7 +580,10 @@ fn the_gestures_of_a_tablet_become_the_games_commands() {
     let mut commands = Vec::new();
     state.gestures(
         vec![
-            Gesture::Zoom(true),
+            Gesture::Scale {
+                at: (1.0, 2.0),
+                to: 1.5,
+            },
             Gesture::Rotate(false),
             Gesture::Double(3.0, 4.0),
             Gesture::Pan(12.5, -3.25),
@@ -588,14 +591,8 @@ fn the_gestures_of_a_tablet_become_the_games_commands() {
         &mut commands,
     );
     state.pan_command((2.0, 2.0), &mut commands);
-    assert_eq!(
-        commands,
-        [
-            Command::Zoom(true),
-            Command::Rotate(false),
-            Command::Pan(25, -6),
-        ]
-    );
+    assert_eq!(state.scale, Some(((1.0, 2.0), 1.5)));
+    assert_eq!(commands, [Command::Rotate(false), Command::Pan(25, -6),]);
     assert_eq!(state.mouse, [Raw::Double(3.0, 4.0)]);
 }
 
@@ -775,4 +772,36 @@ fn a_hidden_keyboard_is_noted_until_read() {
     assert!(!state.keyboard_hidden);
     state.note(event(sys::SDL_EVENT_SCREEN_KEYBOARD_HIDDEN), &mut commands);
     assert!(state.keyboard_hidden);
+}
+
+#[test]
+fn the_pan_comes_before_the_scale_and_a_turn_gives_the_last_scale_alone() {
+    let mut state = State {
+        interface: true,
+        ..State::default()
+    };
+    let mut commands = Vec::new();
+    for step in 1..=10 {
+        let at = (10.0 + step as f32, 20.0);
+        let to = 1.0 + 0.01234 * step as f32;
+        state.gestures(
+            vec![Gesture::Pan(1.0, 0.0), Gesture::Scale { at, to }],
+            &mut commands,
+        );
+    }
+    // The game's picture is twice the window's points, from (5, 7).
+    let place = |(x, y): (f32, f32)| Ok::<_, ()>((2 * x as i32 + 5, 2 * y as i32 + 7));
+    state.pan_command((2.0, 2.0), &mut commands);
+    state.scale_command(place, &mut commands).unwrap();
+    assert_eq!(
+        commands,
+        [Command::Pan(20, 0), Command::Scale(45, 47, 11_234)]
+    );
+    commands.clear();
+    state.scale_command(place, &mut commands).unwrap();
+    assert!(commands.is_empty(), "once");
+    state.scripted = true;
+    state.scale = Some(((1.0, 1.0), 1.5));
+    state.scale_command(place, &mut commands).unwrap();
+    assert!(commands.is_empty() && state.scale.is_none());
 }
