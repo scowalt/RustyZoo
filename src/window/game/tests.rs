@@ -100,6 +100,22 @@ fn a_static_screen_is_drawn_again_once_when_the_app_becomes_active_and_never_els
     assert_eq!(turn(&mut pump, &mut state, &mut screen, &mut texture), RED);
 }
 
+#[test]
+fn a_pointer_that_is_no_mouses_is_told_as_none_once() {
+    let (_guard, sdl, video) = dummy();
+    let screen = screen::open(&video, &Config::default(), Some((64, 48)), None)
+        .ok()
+        .unwrap();
+    let pump = sdl.event_pump().unwrap();
+    let (mut pointer, mut commands) = (Some((0, 0)), Vec::new());
+    for _ in 0..2 {
+        follow_pointer(&screen, &pump, (&mut pointer, false), &mut commands)
+            .ok()
+            .unwrap();
+    }
+    assert_eq!(commands, [Command::Pointer(None)]);
+}
+
 /// The loop of a real, paused game: its picture comes back when the app becomes active.
 #[test]
 #[ignore = "needs the game data: set ZT_DATA_DIR"]

@@ -370,15 +370,16 @@ fn run_script(
 }
 
 /// The edge scroll reads the cursor at its pass, not from motion events: a window that is not
-/// active gets none, one that gets the focus back under the pointer does. The game is told when
-/// the pointer moved from `pointer`.
+/// active gets none, one that gets the focus back under the pointer does. A pointer that is not a
+/// `mouse`'s is none either. The game is told when the pointer moved from `pointer`.
 fn follow_pointer(
     screen: &Screen,
     pump: &EventPump,
-    pointer: &mut Option<(i32, i32)>,
+    (pointer, mouse): (&mut Option<(i32, i32)>, bool),
     commands: &mut Vec<Command>,
 ) -> Result<(), CliError> {
-    let at = (screen.canvas.window().has_input_focus() && screen.canvas.window().has_mouse_focus())
+    let window = screen.canvas.window();
+    let at = (mouse && window.has_input_focus() && window.has_mouse_focus())
         .then(|| pump.mouse_state())
         .map(|m| screen.pointer((m.x(), m.y())))
         .transpose()?;

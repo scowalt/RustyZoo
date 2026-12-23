@@ -94,6 +94,10 @@ pub struct State {
     pub interface: bool,
     /// The mouse messages of the left button, the right button's release, the pointer and the wheel, in order.
     pub mouse: Vec<Raw>,
+    /// The pointer is not a mouse's: a finger has landed since a real mouse moved or clicked (or,
+    /// in the browser, none has yet). The mouse that SDL makes of a finger stays where the finger
+    /// was, so the view does not scroll under it at the edge of the screen.
+    pub no_mouse: bool,
     /// Accumulated touch pan delta in window points for the current turn.
     pub pan: (f32, f32),
     /// Sub-pixel game-pixel remainder carried across turns while panning or coasting.
@@ -242,6 +246,17 @@ impl State {
             commands.push(Command::Shift(on));
         }
         self.keyboard_hidden |= keyboard_hidden(&event);
+        match event {
+            Event::FingerDown { window_id: 1.., .. } => self.no_mouse = true,
+            Event::MouseMotion { .. }
+            | Event::MouseButtonDown { .. }
+            | Event::MouseButtonUp { .. }
+                if !from_touch(&event) =>
+            {
+                self.no_mouse = false;
+            }
+            _ => {}
+        }
         self.toggle |= input::alt_enter(&event);
         self.alternate ^= input::ctrl_c(&event);
         if self.interface {

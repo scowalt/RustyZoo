@@ -400,6 +400,8 @@ impl<'v> Shell<'v> {
             scripted: self.scripted,
             pad: self.pad.take(),
             pen: own_pen(),
+            // The browser tells no position before the first event of a mouse.
+            no_mouse: cfg!(target_os = "emscripten"),
             ..State::default()
         };
         let seen_alternate = show_busy(&mut app, &self.cursors, self.alternate);
@@ -424,8 +426,8 @@ impl<'v> Shell<'v> {
             pointer: None,
             // The dummy driver has no pointer and reports one in the corner, which would scroll
             // the view; a script moves its own pointer, and a real one at the edge would scroll
-            // the view under it. A touch screen has none either: the last touch would stay at an
-            // edge and scroll the view.
+            // the view under it. iOS has none either: the last touch would stay at an edge and
+            // scroll the view. Elsewhere a finger takes it until a mouse is used (`State::no_mouse`).
             has_pointer: !self.scripted
                 && self.video.current_video_driver() != "dummy"
                 && !cfg!(target_os = "ios"),
@@ -538,7 +540,8 @@ impl Play<'_> {
         );
         run_script(script, *pass, screen, state, commands);
         if self.has_pointer {
-            follow_pointer(screen, pump, &mut self.pointer, commands)?;
+            let pointer = (&mut self.pointer, !state.no_mouse);
+            follow_pointer(screen, pump, pointer, commands)?;
         }
         // Ctrl+C switched the cursors; the game keeps the choice and writes it.
         if state.alternate != self.app.alternate_cursors() {

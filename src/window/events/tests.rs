@@ -805,3 +805,54 @@ fn the_pan_comes_before_the_scale_and_a_turn_gives_the_last_scale_alone() {
     state.scale_command(place, &mut commands).unwrap();
     assert!(commands.is_empty() && state.scale.is_none());
 }
+
+#[test]
+fn a_finger_takes_the_pointer_away_from_the_mouse_until_the_mouse_is_used() {
+    let motion = |which| Event::MouseMotion {
+        timestamp: 0,
+        window_id: 1,
+        which,
+        mousestate: sdl3::mouse::MouseState::from_sdl_state(0),
+        x: 1.0,
+        y: 1.0,
+        xrel: 1.0,
+        yrel: 0.0,
+    };
+    let button = |which| Event::MouseButtonUp {
+        timestamp: 0,
+        window_id: 1,
+        which,
+        mouse_btn: MouseButton::Left,
+        clicks: 1,
+        x: 1.0,
+        y: 1.0,
+    };
+    // With and without an interface: the view of a bare map scrolls at its edges too.
+    for interface in [false, true] {
+        let mut state = State {
+            interface,
+            points: (200.0, 100.0),
+            ..State::default()
+        };
+        let mut commands = Vec::new();
+        assert!(!state.no_mouse, "a native run begins with the mouse");
+        state.note(motion(0), &mut commands);
+        state.note(palm(0, 1, 0.01, 10), &mut commands);
+        assert!(state.no_mouse);
+        // The mouse that SDL makes of the finger, and the finger that goes.
+        for event in [
+            motion(touch::MOUSE_ID),
+            button(touch::MOUSE_ID),
+            palm(1, 1, 0.02, 20),
+            palm(2, 1, 0.02, 30),
+        ] {
+            state.note(event, &mut commands);
+            assert!(state.no_mouse);
+        }
+        state.note(motion(0), &mut commands);
+        assert!(!state.no_mouse, "the mouse moves");
+        state.note(palm(0, 2, 0.01, 40), &mut commands);
+        state.note(button(0), &mut commands);
+        assert!(!state.no_mouse, "the mouse clicks");
+    }
+}
