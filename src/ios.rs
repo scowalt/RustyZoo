@@ -4,15 +4,15 @@
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
-use rustyzoo::{install, userdir};
+use rustyzoo::install::{self, Progress};
+use rustyzoo::userdir;
 use sdl3::sys::main::SDL_RunApp;
 
-/// Where the launcher waits for the folder: `Some(Ok(None))` is a picker closed, `Some(Err(why))`
-/// a folder that was not imported.
-pub type Slot = Arc<Mutex<Option<Result<Option<PathBuf>, String>>>>;
+use crate::launcher::pick::{Slot, Told};
 
+/// Where the launcher waits for the folder.
 static WAITING: Mutex<Option<Slot>> = Mutex::new(None);
 
 unsafe extern "C" {
@@ -76,8 +76,8 @@ extern "C" fn entry(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
     c_int::from(super::start())
 }
 
-/// Shows the folder picker; the folder copied into the app's storage (or why there is none) lands
-/// in `slot`.
+/// Shows the folder picker; how far the copy into the app's storage is, then the copy's folder (or
+/// why there is none) lands in `slot`.
 pub fn pick_folder(slot: Slot) {
     if let Ok(mut waiting) = WAITING.lock() {
         *waiting = Some(slot);
@@ -97,22 +97,30 @@ pub extern "C" fn rustyzoo_ios_picked(path: *const c_char) {
             unsafe { CStr::from_ptr(path) }.to_bytes(),
         ))
     });
-    // The copy takes a while: the main thread goes on serving the window.
-    std::thread::spawn(move || {
-        let imported = from.map(|from| import(&from)).transpose();
+    let tell = move |told| {
         if let Ok(mut slot) = slot.lock() {
-            *slot = Some(imported);
+            *slot = Some(told);
         }
+    };
+    // The copy takes a while: the main thread goes on serving the window, which shows how far it is.
+    std::thread::spawn(move || {
+        let copying = |progress| tell(Told::Copying(progress));
+        let imported = from.map(|from| {
+            // Listing a folder that is not on the device yet takes a while too.
+            copying(Progress::default());
+            import(&from, copying)
+        });
+        tell(Told::Answer(imported.transpose()));
     });
 }
 
-/// Copies the files of the game folder `from` into the user folder; the copy's path, or why not
-/// (also a warning, and the launcher shows it).
-fn import(from: &Path) -> Result<PathBuf, String> {
+/// Copies the files of the game folder `from` into the user folder, telling how far it is; the
+/// copy's path, or why not (also a warning, and the launcher shows it).
+fn import(from: &Path, tell: impl FnMut(Progress)) -> Result<PathBuf, String> {
     let to = userdir::dir()
         .ok_or("the system gives no user folder")?
         .join(install::IMPORTED);
-    let bytes = install::import(from, &to).inspect_err(|e| {
+    let bytes = install::import(from, &to, tell).inspect_err(|e| {
         eprintln!("rustyzoo: warning: the game folder is not imported: {e}");
     })?;
     exclude_from_backup(&to);

@@ -1,7 +1,7 @@
 //! What the launcher's buttons do outside its own window: the background install (or the page of
 //! the new version), the bug report form, the policy page and the folder picker.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -11,6 +11,9 @@ use sdl3::video::Window;
 #[cfg(not(target_os = "emscripten"))]
 use super::layout;
 use super::layout::Layout;
+use super::pick::Slot;
+#[cfg(not(target_os = "ios"))]
+use super::pick::Told;
 use super::{SCALE, State, W};
 
 /// Set by a game that ended to show the settings: the launcher opens again (see [`start`]).
@@ -127,13 +130,9 @@ pub(super) fn open_policy() {
     }
 }
 
-/// What the folder picker answers: the folder picked (none when the picker was closed), or why a
-/// pick failed.
-pub(super) type Picked = Arc<Mutex<Option<Result<Option<PathBuf>, String>>>>;
-
 /// Opens the folder picker over `window`, near `from`; its answer lands in `slot`.
 #[cfg(not(target_os = "ios"))]
-pub(super) fn browse(from: Option<&Path>, window: &Window, slot: Picked) {
+pub(super) fn browse(from: Option<&Path>, window: &Window, slot: Slot) {
     use sdl3::dialog::{DialogError, show_open_folder_dialog};
     show_open_folder_dialog(
         from,
@@ -149,15 +148,15 @@ pub(super) fn browse(from: Option<&Path>, window: &Window, slot: Picked) {
                 }
             };
             if let Ok(mut slot) = slot.lock() {
-                *slot = Some(Ok(folder));
+                *slot = Some(Told::Answer(Ok(folder)));
             }
         }),
     );
 }
 
 /// SDL has no dialog on iOS: the system's picker, which also copies the files the game reads into
-/// the app's storage; the copy's folder, or why there is none, lands in `slot`.
+/// the app's storage; how far the copy is, then its folder or why there is none, lands in `slot`.
 #[cfg(target_os = "ios")]
-pub(super) fn browse(_from: Option<&Path>, _window: &Window, slot: Picked) {
+pub(super) fn browse(_from: Option<&Path>, _window: &Window, slot: Slot) {
     crate::ios::pick_folder(slot);
 }

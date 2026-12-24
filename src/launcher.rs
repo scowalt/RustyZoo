@@ -53,6 +53,7 @@ pub(crate) mod layout;
 mod lines;
 mod notes;
 mod panels;
+pub(crate) mod pick;
 mod places;
 mod press;
 mod questions;
@@ -60,7 +61,7 @@ mod settings;
 pub(crate) mod text;
 mod touch;
 mod trial;
-use actions::{Picked, browse, copy, open_policy, open_window, report, start_install};
+use actions::{browse, copy, open_policy, open_window, report, start_install};
 pub use actions::{reopen, take_reopen};
 #[cfg(test)]
 pub(crate) use draw::picture_size;
@@ -253,6 +254,8 @@ struct State {
     /// The free trials, offered in a row of their own while no usable folder was found.
     trials: trial::Flow,
     row: bool,
+    /// Where the pick of a folder is.
+    pick: pick::Pick,
     /// The "Report a bug" button shows: this build sends reports.
     report: bool,
     /// What the gamepad's focus is on, once a gamepad was used and until the mouse moves.
@@ -287,6 +290,7 @@ impl State {
             busy: false,
             trials: trial::Flow::new(trial::REAL, None),
             row: false,
+            pick: pick::Pick::default(),
             report: rustyzoo::bugreport::unavailable().is_none(),
             focus: None,
             stick: focus::Stick::default(),
@@ -389,6 +393,7 @@ impl State {
         )
         .with_icloud(icloud)
         .with_game_center(crate::gamecenter::BUILT)
+        .with_copying(self.copying())
         .with_back(self.back)
     }
 
@@ -397,9 +402,10 @@ impl State {
         needed(self.folder.as_deref(), self.answers, self.asks)
     }
 
-    /// Play needs a folder the engine opens and an answer to each question asked.
+    /// Play needs a folder the engine opens, not one a copy is about to replace, and an answer to
+    /// each question asked.
     fn playable(&self) -> bool {
-        self.language.is_some() && !unanswered(self.answers, self.asks)
+        self.language.is_some() && !self.copying() && !unanswered(self.answers, self.asks)
     }
 
     /// Keeps the folder and the answers in the settings folder `user`.
@@ -526,8 +532,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     let mut pump = sdl.event_pump()?;
     let mut pads = watch_pads(&sdl);
     let (mut fonts, mut picture) = (Fonts::new(), Framebuffer::new(1, 1));
-    let picked: Picked = Arc::new(Mutex::new(None));
-    let mut browsing = false;
+    let picked = pick::Slot::default();
     let mut field = None;
     let installed: Arc<Mutex<Option<Result<(), update::Failed>>>> = Arc::new(Mutex::new(None));
     loop {
@@ -548,9 +553,8 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             trial::area(n, extra)[2] - trial::area(n, extra)[0] - 14,
             |t| body.width(t),
         );
-        if let Some(folder) = picked.lock().ok().and_then(|mut slot| slot.take()) {
-            browsing = false;
-            state.pick_done(folder);
+        if let Some(told) = picked.lock().ok().and_then(|mut slot| slot.take()) {
+            state.told(told, Instant::now());
         }
         // Drawn in the safe area of the window, at one scale, again after a move to a screen of
         // another density or a turn of the device.
@@ -650,8 +654,8 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                         return Ok(true);
                     }
                 }
-                Some(Hit::Browse) if !browsing => {
-                    browsing = true;
+                Some(Hit::Browse) if state.pick == pick::Pick::Idle => {
+                    state.pick = pick::Pick::Open;
                     browse(
                         state.folder.as_deref(),
                         canvas.window(),
@@ -765,27 +769,21 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         Justify::Left,
     );
     cloud::paint(fb, fonts, state, &asked);
-    bevel(fb, [24, 86, 370, 108], [FIELD, SAND[2], SAND[1]], 2);
-    let shown = fit(&fonts.body, &state.folder_text(), 330);
-    write(
-        fb,
-        (&mut fonts.body, 32, 370, 97),
-        &shown,
-        INK,
-        Justify::Left,
-    );
-    let browse = to_cp1252(text::BROWSE.get(fr));
-    let browsing = look(Hit::Browse);
-    let at = place(Hit::Browse, n, extra);
-    button(fb, &mut fonts.bold, at, &browse, SAND, INK, browsing);
+    pick::paint(fb, fonts, state, &asked);
     let trial = state.language.is_some() && state.data != install::Data::Full;
     let (colour, ink) = match (state.language.is_some(), trial) {
+        _ if state.copying() => (NOTE, INK),
         (true, true) => (AMBER[0], AMBER[1]),
         (true, false) => (LEAF[0], LEAF[2]),
         _ => (RED, RED),
     };
     disc(fb, 24, 114, 13, colour, colour);
-    if trial {
+    if state.copying() {
+        // Three dots.
+        for x in [27, 30, 33] {
+            line(fb, (x, 120), (x, 121), WHITE);
+        }
+    } else if trial {
         // An exclamation mark.
         for x in [30, 31] {
             line(fb, (x, 117), (x, 121), WHITE);
