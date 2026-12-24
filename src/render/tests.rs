@@ -4191,3 +4191,107 @@ fn the_enhanced_build_reads_each_murky_limit_into_its_own_setting() {
         assert_eq!(new.len(), 9);
     }
 }
+
+/// A ground frame of 64 by 32 pixels in an uneven pattern, so that a pixel out of place shows.
+pub(crate) fn patterned_frame() -> Vec<u8> {
+    let mut out = Vec::new();
+    for field in [32u16, 64, 0, 0, 0] {
+        out.extend(field.to_le_bytes());
+    }
+    for row in 0..32u32 {
+        out.extend([1, 0, 64]);
+        out.extend((0..64u32).map(|x| u8::from((x * x + 5 * row) % 7 < 3)));
+    }
+    out
+}
+
+#[test]
+fn covering_a_box_after_any_others_gives_the_pixels_of_a_fresh_drawing_of_it() {
+    let install = cache_install_with("render-cover", patterned_frame(), &grid_members());
+    let vfs = Vfs::open(&install.0).unwrap();
+    let catalogue = Catalogue::load(&vfs).unwrap();
+    let mut tiles = flat_map(12, 12);
+    for (n, tile) in tiles.iter_mut().enumerate() {
+        tile.elevation = (n % 5) as i32;
+    }
+    let zoo = Zoo {
+        width: 12,
+        height: 12,
+        tiles,
+        ..tile_with(&[])
+    };
+    let mut renderer = MapRenderer::new(&vfs, &catalogue);
+    let staged = renderer.stage(&zoo, 0, false).unwrap();
+    let mut state = 3u64;
+    let mut roll = move |below: u64| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        ((state >> 33) % below) as i32
+    };
+    for grid in [false, true] {
+        let mut held = Framebuffer::new(0, 0);
+        let mut at = (0, 0);
+        // Left, top, width, height.
+        let mut want = [100, -100, 200, 150];
+        for n in 0..600 {
+            want = match roll(8) {
+                // Somewhere else entirely, at any size.
+                0 => [
+                    roll(1000) - 200,
+                    roll(700) - 400,
+                    1 + roll(300),
+                    1 + roll(200),
+                ],
+                // Twice the size or half of it, about the same point.
+                1 => [
+                    want[0] - want[2] / 2,
+                    want[1] - want[3] / 2,
+                    want[2] * 2,
+                    want[3] * 2,
+                ],
+                2 => [
+                    want[0] + want[2] / 4,
+                    want[1] + want[3] / 4,
+                    want[2] / 2,
+                    want[3] / 2,
+                ],
+                // A step of a pinch or of a drag.
+                _ => [
+                    want[0] + roll(41) - 20,
+                    want[1] + roll(31) - 15,
+                    want[2] + roll(25) - 12,
+                    want[3] + roll(19) - 9,
+                ],
+            };
+            want[2] = want[2].clamp(1, 500);
+            want[3] = want[3].clamp(1, 400);
+            let [left, top, width, height] = want;
+            at = staged.cover(&mut held, at, [left, top, left + width, top + height], grid);
+            let (x, y) = (left - at.0, top - at.1);
+            assert!(
+                x >= 0
+                    && y >= 0
+                    && x + width <= held.width as i32
+                    && y + height <= held.height as i32,
+                "box {n} {want:?} is not held"
+            );
+            assert!(
+                held.width as i32 <= 2 * width && held.height as i32 <= 2 * height,
+                "box {n} {want:?} holds {}x{}",
+                held.width,
+                held.height
+            );
+            let mut fresh = Framebuffer::new(width as u32, height as u32);
+            staged.draw(&mut fresh, left, top, 0, grid);
+            let row = width as usize * 4;
+            for (k, line) in fresh.pixels.chunks_exact(row).enumerate() {
+                let start = ((y as usize + k) * held.width as usize + x as usize) * 4;
+                assert!(
+                    held.pixels[start..start + row] == *line,
+                    "box {n} {want:?} grid {grid} row {k}"
+                );
+            }
+        }
+    }
+}

@@ -400,6 +400,77 @@ impl Staged {
             }
         }
     }
+
+    /// Makes `held`, a drawing at normal zoom whose top left pixel is the view point `at`, hold
+    /// the box `need` (`[left, top, right, bottom)`) too, for the scales between the zoom levels:
+    /// what it has is kept and the rest is drawn. Gives its new top left view point.
+    pub(crate) fn cover(
+        &self,
+        held: &mut Framebuffer,
+        at: (i32, i32),
+        need: [i32; 4],
+        grid: bool,
+    ) -> (i32, i32) {
+        let need = need.map(i64::from);
+        let has = [
+            i64::from(at.0),
+            i64::from(at.1),
+            i64::from(at.0) + i64::from(held.width),
+            i64::from(at.1) + i64::from(held.height),
+        ];
+        let (width, height) = ((need[2] - need[0]).max(0), (need[3] - need[1]).max(0));
+        let holds =
+            has[0] <= need[0] && has[1] <= need[1] && need[2] <= has[2] && need[3] <= has[3];
+        if holds && i64::from(held.width) <= 2 * width && i64::from(held.height) <= 2 * height {
+            return at;
+        }
+        // An eighth more on each side, so that the next steps of a pinch draw nothing.
+        let new = [
+            need[0] - width / 8,
+            need[1] - height / 8,
+            need[2] + width / 8,
+            need[3] + height / 8,
+        ]
+        .map(|n| i64::from(clamp32(n)));
+        let shared = [
+            new[0].max(has[0]),
+            new[1].max(has[1]),
+            new[2].min(has[2]),
+            new[3].min(has[3]),
+        ];
+        let area = |b: [i64; 4]| (b[2] - b[0]).max(0) * (b[3] - b[1]).max(0);
+        if 2 * area(shared) < area(new) || area(new) == 0 {
+            *held = Framebuffer::new(width as u32, height as u32);
+            let at = (clamp32(need[0]), clamp32(need[1]));
+            self.draw(held, at.0, at.1, 0, grid);
+            return at;
+        }
+        let mut next = Framebuffer::new((new[2] - new[0]) as u32, (new[3] - new[1]) as u32);
+        let row = |picture: &Framebuffer, of: [i64; 4], y: i64| {
+            let start = ((y - of[1]) * i64::from(picture.width) + shared[0] - of[0]) as usize * 4;
+            start..start + (shared[2] - shared[0]) as usize * 4
+        };
+        for y in shared[1]..shared[3] {
+            let (to, from) = (row(&next, new, y), row(held, has, y));
+            next.pixels[to].copy_from_slice(&held.pixels[from]);
+        }
+        // Above, below, left and right of what was copied, in the pixels of the new picture.
+        let rest = [
+            [new[0], new[1], new[2], shared[1]],
+            [new[0], shared[3], new[2], new[3]],
+            [new[0], shared[1], shared[0], shared[3]],
+            [shared[2], shared[1], new[2], shared[3]],
+        ];
+        let rects: Vec<[i32; 4]> = rest
+            .into_iter()
+            .filter(|r| r[0] < r[2] && r[1] < r[3])
+            .map(|r| [r[0] - new[0], r[1] - new[1], r[2] - new[0], r[3] - new[1]].map(clamp32))
+            .collect();
+        let at = (clamp32(new[0]), clamp32(new[1]));
+        self.redraw(&mut next, at.0, at.1, 0, grid, &rects);
+        *held = next;
+        at
+    }
 }
 
 /// The most pictures that may have changed for a window to be drawn in parts.
