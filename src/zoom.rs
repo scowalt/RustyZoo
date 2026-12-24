@@ -1,7 +1,52 @@
 //! The three zoom levels of the map view: the zoom value and the anchor of a tile piece (map
 //! drawing 2.4, 4.4 and 8). The blitter of [`crate::sprite::Frame::draw_zoomed`] does the rest.
 //! The view position of a world point is the camera's ([`crate::camera::zoom_view`]): the zoom
-//! value is a factor there.
+//! value is a factor there. A pinch can leave any [`Scale`] between the levels.
+
+use crate::camera::ONE;
+
+/// The size of the map on the screen, in ten-thousandths of normal zoom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Scale(u32);
+
+impl Scale {
+    pub(crate) const OUT: Scale = Scale(5_000);
+    pub(crate) const NORMAL: Scale = Scale(10_000);
+    pub(crate) const IN: Scale = Scale(20_000);
+
+    /// The scale `n`, kept between zoomed out and zoomed in.
+    pub(crate) fn new(n: u32) -> Scale {
+        Scale(n.clamp(Scale::OUT.0, Scale::IN.0))
+    }
+
+    pub(crate) fn get(self) -> u32 {
+        self.0
+    }
+
+    /// The zoom value of the level at exactly this scale, if it is one.
+    pub(crate) fn level(self) -> Option<i32> {
+        match self {
+            Scale::OUT => Some(-2),
+            Scale::NORMAL => Some(0),
+            Scale::IN => Some(2),
+            _ => None,
+        }
+    }
+
+    /// The zoom value of the level nearest to this scale by ratio.
+    pub(crate) fn nearest(self) -> i32 {
+        match self.0 {
+            ..=7_071 => -2,
+            14_143.. => 2,
+            _ => 0,
+        }
+    }
+
+    /// The pixels of normal zoom under one pixel of the window, in 1/65536.
+    pub(crate) fn step(self) -> i64 {
+        ONE * i64::from(Scale::NORMAL.0) / i64::from(self.0)
+    }
+}
 
 /// How the map is drawn: zoomed out (value -2), normal (0) or zoomed in (2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +64,24 @@ impl Zoom {
             ..-1 => Zoom::Out,
             2.. => Zoom::In,
             _ => Zoom::Normal,
+        }
+    }
+
+    /// The size of the map at this level.
+    pub(crate) fn scale(self) -> Scale {
+        match self {
+            Zoom::Out => Scale::OUT,
+            Zoom::Normal => Scale::NORMAL,
+            Zoom::In => Scale::IN,
+        }
+    }
+
+    /// The rows of the window under one elevation step of the ground.
+    pub(crate) fn rows(self) -> i64 {
+        match self {
+            Zoom::Out => 8,
+            Zoom::Normal => 16,
+            Zoom::In => 32,
         }
     }
 }
@@ -56,6 +119,32 @@ mod tests {
         let levels = [-3, -2, -1, 0, 1, 2, 3].map(Zoom::from_value);
         use Zoom::*;
         assert_eq!(levels, [Out, Out, Normal, Normal, Normal, In, In]);
+    }
+
+    #[test]
+    fn a_scale_stays_between_the_levels_and_knows_the_nearest_one() {
+        for (n, kept, level, nearest) in [
+            (0, 5_000, Some(-2), -2),
+            (5_000, 5_000, Some(-2), -2),
+            (7_071, 7_071, None, -2),
+            (7_072, 7_072, None, 0),
+            (10_000, 10_000, Some(0), 0),
+            (14_142, 14_142, None, 0),
+            (14_143, 14_143, None, 2),
+            (u32::MAX, 20_000, Some(2), 2),
+        ] {
+            let scale = Scale::new(n);
+            assert_eq!(
+                (scale.get(), scale.level(), scale.nearest()),
+                (kept, level, nearest),
+                "{n}"
+            );
+        }
+        for level in [Zoom::Out, Zoom::Normal, Zoom::In] {
+            assert_eq!(Zoom::from_value(level.scale().level().unwrap()), level);
+        }
+        assert_eq!(Scale::OUT.step(), 2 * ONE);
+        assert_eq!(Scale::IN.step(), ONE / 2);
     }
 
     #[test]

@@ -11,9 +11,16 @@
 //!   where it lifts, the pointer following (a path or a fence is drawn that way). On the map
 //!   otherwise it pans the view: the ground stays under the finger, and glides to a stop after a
 //!   flick. A finger that lands on the map while it glides stops it, and makes no click.
-//! - Two fingers pan the map as the point between them moves. They also zoom (the distance
-//!   between them changes by [`PINCH`]) and rotate (the line between them turns by [`TWIST`]), one
-//!   step each time. The fingers that remain after it do nothing until all are up.
+//! - Two fingers pan the map as the point between them moves. They rotate the view when the line
+//!   between them turns by [`TWIST`], one quarter turn each time. Once their distance has changed by
+//!   [`PINCH`] the map also follows it, at any size between zoomed out and zoomed in, about the
+//!   point between them, and stays at the size where they leave it; left within [`SETTLE`] of one of
+//!   the three zoom levels it glides to that level. The fingers that remain after it do nothing until
+//!   all are up.
+//!
+//! The two fingers report one at a time: after the first of them a pan or a twist seems to change
+//! their distance, and the second puts it back. So what cannot be undone (the start of a zoom, a
+//! limit that moves the reference) counts only what two moves in a row agree on.
 //!
 //! The Apple Pencil is one more finger of its own [`Touch`] (tap, long press, drag), so that it
 //! never pans and never makes a scroll with a palm; a palm that rests while it is down does
@@ -35,9 +42,25 @@ pub const SLOP: f32 = 10.0;
 pub const DOUBLE_SLOP: f32 = 24.0;
 /// How soon a second tap must begin after the first for a double click, in milliseconds.
 pub const DOUBLE_MS: u64 = 400;
-/// The change of the distance between two fingers that is one zoom step: a spread or a pinch to
-/// this ratio of the distance at the last step.
-pub const PINCH: f32 = 1.5;
+/// The change of the distance between two fingers, as a ratio either way of what it was when they
+/// landed, past which they zoom the map.
+pub const PINCH: f32 = 1.08;
+/// How near a zoom level (as a ratio) the fingers must leave the map for it to glide there.
+pub const SETTLE: f32 = 1.07;
+/// How long that glide takes, in milliseconds.
+pub const SETTLE_MS: u64 = 160;
+/// The zoom levels: the map zoomed out, at normal size and zoomed in.
+const LEVELS: [f32; 3] = [0.5, 1.0, 2.0];
+/// The smallest and largest scale of a pinch: just inside the outer levels, so that the map does
+/// not switch between two drawings at a limit.
+const MIN_SCALE: f32 = 0.5001;
+const MAX_SCALE: f32 = 1.9999;
+/// How far past a limit, as a ratio, the fingers are before they take their reference with them
+/// (more than the rounding of a distance that a pan leaves as it was).
+const PAST: f32 = 1.001;
+/// How far the view may be from the scale last asked and still have taken it (more than the rounding
+/// of a scale on its way to the game and back).
+const TAKEN: f32 = 0.001;
 /// The turn of the line between two fingers that is one quarter turn of the view, in degrees.
 pub const TWIST: f32 = 45.0;
 /// The largest pan delta one event may emit on an axis, in points, so a wild position stays
@@ -99,8 +122,8 @@ pub enum Gesture {
     Double(f32, f32),
     /// Smooth scroll of the map view in window points (negative of finger displacement).
     Pan(f32, f32),
-    /// One zoom step, in (spread) or out (pinch).
-    Zoom(bool),
+    /// The map at this scale (1 is normal zoom), the ground under this point staying there.
+    Scale { at: (f32, f32), to: f32 },
     /// One quarter turn of the view, clockwise (as the fingers turn) or not.
     Rotate(bool),
 }
@@ -140,6 +163,33 @@ struct Coast {
     ms: u64,
 }
 
+/// The first two fingers: how far apart they were when they came together and at their last move,
+/// and the angle of the line between them then, in radians.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Pair {
+    landed: f32,
+    dist: f32,
+    angle: f32,
+}
+
+/// Two fingers that zoom: the scale is `from` when they are `dist` apart and follows their
+/// distance, `to` being what was last asked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pinch {
+    from: f32,
+    dist: f32,
+    to: f32,
+}
+
+/// The glide to a zoom level after a pinch, about the point `at`, which began at `ms`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Settle {
+    at: (f32, f32),
+    from: f32,
+    to: f32,
+    ms: u64,
+}
+
 /// The fingers on the screen and what they are doing.
 #[derive(Debug)]
 pub struct Touch {
@@ -156,16 +206,22 @@ pub struct Touch {
     coast: Option<Coast>,
     /// The first finger landed while the view was gliding.
     caught: bool,
-    /// The distance and the angle (radians) of the first two fingers at the last zoom step and
-    /// at the last move, and the turn since the last quarter turn.
-    pair: (f32, f32),
+    /// The first two fingers, and the turn of the line between them since the last quarter turn.
+    pair: Pair,
     twist: f32,
+    /// Set once the pair zooms.
+    pinch: Option<Pinch>,
+    /// The glide after a pinch that ended near a level.
+    settle: Option<Settle>,
     /// The last tap: where and when it began. A second one near it and soon is a double click.
     tapped: Option<((f32, f32), u64)>,
     /// What a finger that drags is over; the window sets it before each event.
     pub target: Target,
     /// The Pencil has been used: the fingers only navigate.
     pub pencil_used: bool,
+    /// The scale of the view (1 is normal zoom); the window sets it after each pass. `None` (no
+    /// map) never zooms.
+    pub scale: Option<f32>,
 }
 
 impl Default for Touch {
@@ -178,11 +234,14 @@ impl Default for Touch {
             samples: Vec::new(),
             coast: None,
             caught: false,
-            pair: (0.0, 0.0),
+            pair: Pair::default(),
             twist: 0.0,
+            pinch: None,
+            settle: None,
             tapped: None,
             target: Target::Panel,
             pencil_used: false,
+            scale: None,
         }
     }
 }
@@ -222,17 +281,28 @@ impl Touch {
         match (finger.phase, known) {
             (Phase::Down, None) => self.begin(finger.id, at, finger.ms, out),
             (Phase::Move, Some(i)) => {
+                // Of two or more fingers, only a new position of one of the first two is a move
+                // of the pair: anything else would pass for the second move that agrees.
+                let still = self.mode == Mode::Scroll && (i >= 2 || self.down[i].1 == at);
                 self.down[i].1 = at;
-                self.moved(finger.ms, out);
+                if !still {
+                    self.moved(finger.ms, out);
+                }
             }
             (Phase::Up | Phase::Cancel, Some(i)) => {
                 self.down.remove(i);
-                // The pair of the scroll changed: its middle is new, not a move.
-                if i < 2 && self.down.len() >= 2 {
+                let up = finger.phase == Phase::Up;
+                if self.down.len() < 2 {
+                    self.end_pinch(finger.ms, up, out);
+                } else if i < 2 {
+                    // The pair of the scroll changed: its middle is new, not a move.
                     self.middle = self.middle_of();
-                    self.pair = self.pair_of();
+                    self.new_pair();
                 }
-                self.lift(at, finger.ms, finger.phase == Phase::Up, out);
+                if !up {
+                    self.end_settle(out);
+                }
+                self.lift(at, finger.ms, up, out);
             }
             // A finger the touch does not know (a second Down, a Move or Up with no Down).
             _ => {}
@@ -244,15 +314,18 @@ impl Touch {
         !self.down.is_empty()
     }
 
-    /// Whether the view is coasting after a flick.
+    /// Whether the view still moves with no finger moving it: it coasts after a flick, or glides
+    /// to a zoom level after a pinch. The loop keeps a quick pace meanwhile.
     pub fn coasting(&self) -> bool {
-        self.coast.is_some()
+        self.coast.is_some() || self.settle.is_some()
     }
 
-    /// Every finger down is cancelled: a drag lets go of the left button, nothing else clicks.
+    /// Every finger down is cancelled: a drag lets go of the left button, nothing else clicks. A
+    /// pinch, or the glide after one, ends at once.
     pub fn cancel(&mut self, out: &mut Vec<Gesture>) {
         self.coast = None;
         self.samples.clear();
+        self.end_settle(out);
         for (id, at) in self.down.clone() {
             self.note(
                 Finger {
@@ -266,9 +339,10 @@ impl Touch {
         }
     }
 
-    /// Time passes: a finger that has stayed still long enough makes a long press, and an active
-    /// flick glides smoothly to a stop.
+    /// Time passes: a finger that has stayed still long enough makes a long press, an active flick
+    /// glides smoothly to a stop, and the map glides to its level after a pinch.
     pub fn tick(&mut self, ms: u64, out: &mut Vec<Gesture>) {
+        self.glide(ms, out);
         if self.mode == Mode::Waiting
             && !self.catches()
             && ms.saturating_sub(self.start.1) >= HOLD_MS
@@ -298,8 +372,10 @@ impl Touch {
     }
 
     fn begin(&mut self, id: u64, at: (f32, f32), ms: u64, out: &mut Vec<Gesture>) {
-        let glided = self.coast.take().is_some();
+        let glided = self.coasting();
+        self.coast = None;
         self.samples.clear();
+        self.end_settle(out);
         self.down.push((id, at));
         match self.down.len() {
             1 => {
@@ -315,7 +391,7 @@ impl Touch {
                 }
                 self.mode = Mode::Scroll;
                 self.middle = self.middle_of();
-                self.pair = self.pair_of();
+                self.new_pair();
                 self.twist = 0.0;
                 self.tapped = None;
             }
@@ -344,6 +420,21 @@ impl Touch {
         self.caught && self.target != Target::Panel
     }
 
+    /// The first two fingers are a new pair: a zoom that goes on counts from where it is.
+    fn new_pair(&mut self) {
+        let (dist, angle) = self.pair_of();
+        self.pair = Pair {
+            landed: dist,
+            dist,
+            angle,
+        };
+        self.pinch = self.pinch.filter(|_| dist >= 1.0).map(|p| Pinch {
+            from: p.to,
+            dist,
+            ..p
+        });
+    }
+
     /// Whether a finger that leaves the slop drags with the left button, else pans.
     fn drags(&self) -> bool {
         match self.target {
@@ -353,36 +444,129 @@ impl Touch {
         }
     }
 
-    /// The pair of fingers zooms or turns the view when it has changed enough since the last time.
-    /// Returns whether a zoom or rotation fired.
-    fn pinch(&mut self, out: &mut Vec<Gesture>) -> bool {
-        let made = out.len();
+    /// A move of one of the first two fingers: a quarter turn or a pan, then the scale about the
+    /// new middle point, so that the ground under the old one is under the new one.
+    fn scroll(&mut self, ms: u64, out: &mut Vec<Gesture>) {
         let (dist, angle) = self.pair_of();
-        let (last, before) = self.pair;
-        self.twist += (angle - before + PI).rem_euclid(TAU) - PI;
-        self.pair.1 = angle;
-        // Fingers on one point have no angle: wait for them to part.
-        if dist < 1.0 || last < 1.0 {
-            self.pair.0 = dist;
-            return false;
-        }
-        let zoom = if dist >= last * PINCH {
-            Some(true)
-        } else if dist * PINCH <= last {
-            Some(false)
+        let before = std::mem::replace(&mut self.pair.dist, dist);
+        // Fingers on one point have no angle and no ratio: wait for them to part.
+        let known = |d: f32| d.is_finite() && d >= 1.0;
+        let apart = known(dist) && known(before);
+        // The drift of the middle during a twist does not nudge the camera as the turn fires.
+        if self.turned(angle, apart, out) {
+            self.middle = self.middle_of();
         } else {
-            None
-        };
-        if let Some(zoom_in) = zoom {
-            out.push(Gesture::Zoom(zoom_in));
-            self.pair.0 = dist;
+            self.pan(ms, false, out);
         }
-        let turn = TWIST.to_radians();
-        if self.twist.abs() >= turn {
+        if apart {
+            // Fingers that landed on one point count from where they have parted.
+            if !known(self.pair.landed) {
+                self.pair.landed = dist;
+            }
+            self.zoom(dist, before, out);
+        }
+    }
+
+    /// The view turns when the line between the fingers has turned enough since the last time.
+    fn turned(&mut self, angle: f32, apart: bool, out: &mut Vec<Gesture>) -> bool {
+        self.twist += (angle - self.pair.angle + PI).rem_euclid(TAU) - PI;
+        self.pair.angle = angle;
+        let turned = apart && self.twist.abs() >= TWIST.to_radians();
+        if turned {
             out.push(Gesture::Rotate(self.twist > 0.0));
             self.twist = 0.0;
         }
-        out.len() > made
+        turned
+    }
+
+    /// The map follows the fingers' distance, `dist` now and `before` at the move before.
+    fn zoom(&mut self, dist: f32, before: f32, out: &mut Vec<Gesture>) {
+        let Some(view) = self.scale else {
+            return;
+        };
+        let Some(mut pinch) = self.pinch else {
+            let landed = self.pair.landed;
+            let (least, most) = (dist.min(before), dist.max(before));
+            let spread = (least >= landed * PINCH).then_some(least);
+            let pinched = (most * PINCH <= landed).then_some(most);
+            self.pinch = spread.or(pinched).map(|dist| Pinch {
+                from: view,
+                dist,
+                to: view,
+            });
+            return;
+        };
+        // The game does not take every scale (a limit of its own, an open question): the fingers go
+        // on from the one it has.
+        if (view - pinch.to).abs() > TAKEN {
+            (pinch.from, pinch.dist, pinch.to) = (view, before, view);
+        }
+        // A view on an outer level has that level as its limit: it keeps its own drawing while
+        // the fingers push past it.
+        let least = if view <= LEVELS[0] { view } else { MIN_SCALE };
+        let most = if view >= LEVELS[2] { view } else { MAX_SCALE };
+        // Past a limit the reference goes with the fingers: turning back zooms at once (within one
+        // report of a finger).
+        let both = [dist, before].map(|d| pinch.from * d / pinch.dist);
+        if both.iter().all(|&r| r > most * PAST) {
+            (pinch.from, pinch.dist) = (most, dist.min(before));
+        } else if both.iter().all(|&r| r * PAST < least) {
+            (pinch.from, pinch.dist) = (least, dist.max(before));
+        }
+        let to = (pinch.from * dist / pinch.dist).clamp(least, most);
+        let changed = to != pinch.to;
+        self.pinch = Some(Pinch { to, ..pinch });
+        if changed {
+            self.ask(self.middle, to, out);
+        }
+    }
+
+    /// Asks for the scale `to` about `at`, which the view then has until the window says else.
+    fn ask(&mut self, at: (f32, f32), to: f32, out: &mut Vec<Gesture>) {
+        self.scale = self.scale.map(|_| to);
+        out.push(Gesture::Scale { at, to });
+    }
+
+    /// The pair of a pinch is gone: near a level the map goes there, gliding if the finger was
+    /// lifted (`glide`), at once if it was taken away.
+    fn end_pinch(&mut self, ms: u64, glide: bool, out: &mut Vec<Gesture>) {
+        let Some(Pinch { to, .. }) = self.pinch.take() else {
+            return;
+        };
+        let near = |level: &f32| to.max(*level) <= to.min(*level) * SETTLE;
+        let Some(level) = LEVELS.into_iter().find(near).filter(|&level| level != to) else {
+            return;
+        };
+        self.settle = Some(Settle {
+            at: self.middle,
+            from: to,
+            to: level,
+            ms,
+        });
+        if !glide {
+            self.end_settle(out);
+        }
+    }
+
+    /// The glide ends on its level at once.
+    fn end_settle(&mut self, out: &mut Vec<Gesture>) {
+        if let Some(settle) = self.settle.take() {
+            self.ask(settle.at, settle.to, out);
+        }
+    }
+
+    /// A step of the glide to a level, easing out.
+    fn glide(&mut self, ms: u64, out: &mut Vec<Gesture>) {
+        let Some(settle) = self.settle.filter(|s| ms > s.ms) else {
+            return;
+        };
+        let left = 1.0 - (ms - settle.ms).min(SETTLE_MS) as f32 / SETTLE_MS as f32;
+        if left > 0.0 {
+            let to = settle.to + (settle.from - settle.to) * left * left * left;
+            self.ask(settle.at, to, out);
+        } else {
+            self.end_settle(out);
+        }
     }
 
     fn moved(&mut self, ms: u64, out: &mut Vec<Gesture>) {
@@ -412,15 +596,7 @@ impl Touch {
             }
             (Mode::Drag, 1) => out.push(Gesture::Move(self.down[0].1.0, self.down[0].1.1)),
             (Mode::Pan, 1) => self.pan(ms, true, out),
-            (Mode::Scroll, n) if n >= 2 => {
-                // Check zoom/rotate first so the midpoint drift during a pinch or twist does not
-                // nudge the camera on the frame it fires.
-                if self.pinch(out) {
-                    self.middle = self.middle_of();
-                } else {
-                    self.pan(ms, false, out);
-                }
-            }
+            (Mode::Scroll, n) if n >= 2 => self.scroll(ms, out),
             _ => {}
         }
     }
@@ -508,5 +684,7 @@ impl Touch {
     }
 }
 
+#[cfg(test)]
+mod pinch_tests;
 #[cfg(test)]
 mod tests;

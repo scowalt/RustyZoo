@@ -13,7 +13,8 @@
 //! map into its rectangle, and a due draw paints when the camera moved or the interface changed
 //! (a timed element hid itself, an animation showed another frame, ...).
 //! The keys and the edge scroll of the map view then act only while the map view is shown and no
-//! other element has the keyboard focus. Without one, the frame is the map alone.
+//! other element has the keyboard focus; a finger drag or pinch acts whatever has it, while the
+//! map view is shown and nothing modal is open. Without an interface, the frame is the map alone.
 
 use std::path::PathBuf;
 
@@ -21,7 +22,7 @@ use crate::Framebuffer;
 use crate::behaviour::{Library, Timings};
 use crate::build::terrain::{MINUS, PLUS};
 use crate::build::{BULLDOZER, Build};
-use crate::camera::{Camera, Settings, zoom_view};
+use crate::camera::{Camera, Settings};
 use crate::cheat::Subject;
 use crate::config::Config;
 use crate::exhibit::rating;
@@ -33,7 +34,6 @@ use crate::panel::marketing as marketing_panel;
 use crate::panel::research as research_panel;
 use crate::panel::{animal, exhibit, guest, recovery, show, staff};
 use crate::place::{self, Class, Outcome, Pending, Tints};
-use crate::render::order::project;
 use crate::render::{
     Extra, Form, Frames, MapRenderer, Mark, RenderError, Shown, Staged, check_size,
 };
@@ -84,9 +84,6 @@ const IDLE: Pass = Pass {
 
 /// How far right of the pointer the cost of the pending object is written, in pixels.
 const COST_OFFSET: i32 = 23;
-
-/// What the camera and the grid looked like when a frame was painted: the frame changes with nothing else.
-type Look = ((i32, i32), i32, u8, bool);
 
 /// A zoo being played.
 struct Game {
@@ -245,13 +242,15 @@ pub struct App<'a> {
     frame: Framebuffer,
     /// The interface drawn over the map, if the game has one.
     ui: Option<Interface>,
-    /// The map as the staged picture draws it for `painted`, when there is an interface: the map
-    /// view copies it, so a frame painted for the interface alone draws no map again.
+    /// The map as the staged picture draws it for `painted`, when there is an interface or a lens:
+    /// the map view copies or resamples it, so a frame painted for the interface alone draws no
+    /// map again. Under a lens it holds more of the view at normal zoom than the window shows.
     map: Framebuffer,
-    /// The look of the map in `map` (`frame` without an interface); `None` before the first.
-    painted: Option<Look>,
-    /// The rectangles of the map that a staging changed since it was painted for `painted`
-    /// (`Some` when there was a staging, even one that changed nothing in the window).
+    /// What the frame shows of the map (`map` or, without an interface or a lens, `frame`);
+    /// `None` before the first.
+    painted: Option<Painted>,
+    /// The rectangles of that drawing that a staging changed since it was painted
+    /// (`Some` when there was a staging, even one that changed nothing in it).
     stale: Option<Vec<[i32; 4]>>,
     /// What the last pass did: the commands it applied and the timers it fired.
     applied: Vec<Command>,
@@ -767,7 +766,7 @@ mod settings_entry;
 #[cfg(test)]
 mod settings_entry_tests;
 mod view_buttons;
-use paint::Between;
+use paint::{Between, Look, Painted, through_lens};
 pub use paint::{frame_hash, frame_hashes};
 #[cfg(test)]
 mod cheat_staff_tests;
@@ -863,6 +862,8 @@ mod facts_tests;
 mod minimap_bar_tests;
 #[cfg(test)]
 mod options_tests;
+#[cfg(test)]
+mod pinch_tests;
 #[cfg(test)]
 mod unit_lists_tests;
 #[cfg(test)]

@@ -3,9 +3,9 @@
 //! update. The object plays or not as the sound rules say (sound 4.2, 5); the program follows it
 //! through [`Rotor::playing`].
 
-use crate::camera::zoom_view;
+use crate::camera::scaled_view;
 use crate::music::{REFRESH_LIMIT, START_LIMIT, positional};
-use crate::render::order::project;
+use crate::zoom::Scale;
 
 /// The fade counter at the start and at the end of the fade, in milliseconds.
 const FADE_MS: i32 = 4000;
@@ -19,6 +19,8 @@ pub(crate) struct Hearing {
     pub listener: (i64, i64),
     pub rotation: u8,
     pub zoom: i32,
+    /// The scale of the camera's lens, if it has one.
+    pub scale: Option<Scale>,
     pub global: i32,
     /// The fixes are on: a rotor that does not play starts again when it is in earshot (staff
     /// 7.11.2 point 6).
@@ -27,9 +29,9 @@ pub(crate) struct Hearing {
 
 impl Hearing {
     /// The distance term `X` and the pan of a sound at the world point `at`.
-    fn of(&self, (x, y, z): (i32, i32, i32)) -> (i32, i32) {
+    fn of(&self, at: (i32, i32, i32)) -> (i32, i32) {
         positional(
-            zoom_view(self.zoom, project(self.rotation, x, y, z)),
+            scaled_view(self.rotation, self.zoom, self.scale, at),
             self.listener,
         )
     }

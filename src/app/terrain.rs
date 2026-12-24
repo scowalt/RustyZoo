@@ -8,7 +8,6 @@ use crate::build::terrain::{self as panel, Press};
 use crate::entity::Catalogue;
 use crate::terrain::{Left, Mode, habit};
 use crate::zoo::Entity;
-use crate::zoom::Zoom;
 
 /// The string of the message that a session which the cash cannot cover is cancelled with.
 const SHORT: i32 = 3363;
@@ -126,7 +125,7 @@ impl App<'_> {
         let habits = |e: &Entity| habit(cat, e);
         let at = ui.pointer();
         let camera = &game.camera;
-        let zoom = Zoom::from_value(camera.zoom);
+        let rows = camera.step_rows();
         let lines = &mut self.lines.terrain;
         let under = |world: &World, at| camera.tile_under(&world.zoo, at);
         match mouse {
@@ -141,7 +140,7 @@ impl App<'_> {
                 let before = game.terrain.tiles(&game.world);
                 let tool = &mut game.terrain;
                 rating::terrain(&mut game.world, cat, &mut || self.sim.rng.rand(), |w| {
-                    tool.moved(w, &habits, at, &under, zoom, lines)
+                    tool.moved(w, &habits, at, &under, rows, lines)
                 });
                 let after = game.terrain.tiles(&game.world);
                 if before != after

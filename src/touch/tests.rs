@@ -1,6 +1,6 @@
 use super::*;
 
-fn at(phase: Phase, id: u64, x: f32, y: f32, ms: u64) -> Finger {
+pub(super) fn at(phase: Phase, id: u64, x: f32, y: f32, ms: u64) -> Finger {
     Finger {
         phase,
         id,
@@ -9,7 +9,7 @@ fn at(phase: Phase, id: u64, x: f32, y: f32, ms: u64) -> Finger {
     }
 }
 
-fn run(touch: &mut Touch, events: &[Finger]) -> Vec<Gesture> {
+pub(super) fn run(touch: &mut Touch, events: &[Finger]) -> Vec<Gesture> {
     let mut out = Vec::new();
     for e in events {
         touch.note(*e, &mut out);
@@ -18,10 +18,10 @@ fn run(touch: &mut Touch, events: &[Finger]) -> Vec<Gesture> {
 }
 
 use Gesture::*;
-const DOWN: Phase = Phase::Down;
-const MOVE: Phase = Phase::Move;
-const UP: Phase = Phase::Up;
-const CANCEL: Phase = Phase::Cancel;
+pub(super) const DOWN: Phase = Phase::Down;
+pub(super) const MOVE: Phase = Phase::Move;
+pub(super) const UP: Phase = Phase::Up;
+pub(super) const CANCEL: Phase = Phase::Cancel;
 
 #[test]
 fn a_short_still_touch_is_a_tap() {
@@ -473,84 +473,6 @@ fn a_finger_drags_the_held_tool_until_the_pencil_has_been_used() {
     // The Pencil's own touch never pans, whatever was used.
     let out = drag(&mut Touch::default());
     assert!(out.contains(&Press(0.0, 0.0)));
-}
-
-/// Two fingers `gap` points apart at `degrees` (clockwise on the screen) round (500, 500).
-fn pair(t: &mut Touch, gap: f32, degrees: f32, ms: u64) -> Vec<Gesture> {
-    let (s, c) = degrees.to_radians().sin_cos();
-    let (dx, dy) = (c * gap / 2.0, s * gap / 2.0);
-    // The pan that the middle of the fingers makes on the way is not what is looked at.
-    run(
-        t,
-        &[
-            at(MOVE, 1, 500.0 - dx, 500.0 - dy, ms),
-            at(MOVE, 2, 500.0 + dx, 500.0 + dy, ms),
-        ],
-    )
-    .into_iter()
-    .filter(|g| !matches!(g, Pan(..)))
-    .collect()
-}
-
-fn two(t: &mut Touch, gap: f32) {
-    run(
-        t,
-        &[
-            at(DOWN, 1, 500.0 - gap / 2.0, 500.0, 0),
-            at(DOWN, 2, 500.0 + gap / 2.0, 500.0, 0),
-        ],
-    );
-}
-
-#[test]
-fn a_pinch_zooms_one_step_past_the_threshold_and_a_small_one_does_nothing() {
-    let mut t = Touch::default();
-    two(&mut t, 200.0);
-    // Small moves in and out, 20 percent: nothing.
-    for gap in [240.0, 170.0, 200.0, 290.0, 140.0] {
-        assert!(pair(&mut t, gap, 0.0, 1).is_empty(), "gap {gap}");
-    }
-    // 1.5 times the first distance: one step in, then the reference is the new distance.
-    assert_eq!(pair(&mut t, 300.0, 0.0, 2), [Zoom(true)]);
-    assert!(pair(&mut t, 400.0, 0.0, 3).is_empty());
-    assert_eq!(pair(&mut t, 450.0, 0.0, 4), [Zoom(true)]);
-    // Pinching in, to two thirds.
-    assert!(pair(&mut t, 310.0, 0.0, 5).is_empty());
-    assert_eq!(pair(&mut t, 300.0, 0.0, 6), [Zoom(false)]);
-    // A wild jump is one step, not many.
-    let out = run(&mut t, &[at(MOVE, 2, 1e9, 500.0, 7)]);
-    assert_eq!(out.iter().filter(|g| matches!(g, Zoom(_))).count(), 1);
-    // Fingers that sit on one point zoom and turn nothing.
-    let mut t = Touch::default();
-    two(&mut t, 0.0);
-    assert!(pair(&mut t, 0.0, 0.0, 1).is_empty());
-    assert!(pair(&mut t, 0.0, 90.0, 2).is_empty());
-}
-
-#[test]
-fn a_twist_turns_the_view_a_quarter_turn_past_45_degrees() {
-    let mut t = Touch::default();
-    two(&mut t, 200.0);
-    assert!(pair(&mut t, 200.0, 40.0, 1).is_empty(), "40 degrees");
-    assert_eq!(
-        pair(&mut t, 200.0, 46.0, 2),
-        [Rotate(true)],
-        "46 degrees, clockwise"
-    );
-    // Another 45 turn it again; going back is the other way.
-    assert!(pair(&mut t, 200.0, 80.0, 3).is_empty());
-    assert_eq!(pair(&mut t, 200.0, 92.0, 4), [Rotate(true)]);
-    assert_eq!(pair(&mut t, 200.0, 20.0, 5), [Rotate(false)]);
-    // Round the half turn, the angle goes from 180 to -180: a small step, no quarter turn.
-    let mut t = Touch::default();
-    two(&mut t, 200.0);
-    pair(&mut t, 200.0, 170.0, 1);
-    assert!(pair(&mut t, 200.0, 190.0, 2).is_empty());
-    assert!(pair(&mut t, 200.0, 175.0, 3).is_empty());
-    // A pinch that stays straight does not turn the view.
-    let mut t = Touch::default();
-    two(&mut t, 200.0);
-    assert_eq!(pair(&mut t, 300.0, 5.0, 1), [Zoom(true)]);
 }
 
 #[test]

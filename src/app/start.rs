@@ -84,7 +84,7 @@ impl App<'_> {
         let mut world = World::with_language(zoo, |e| self.renderer.shape(e), language);
         world.fixes = self.options.fixes;
         let staged = self.renderer.stage(&world.zoo, camera.rotation, false)?;
-        self.drawn_at = Some((camera.scroll, camera.zoom, camera.rotation, false));
+        self.drawn_at = Some(Look::of(&camera, false));
         self.painted = None;
         self.timers.forget_simulation();
         self.scenario_clean();

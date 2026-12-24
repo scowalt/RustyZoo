@@ -67,7 +67,8 @@ impl App<'_> {
     /// then one per timer that fired, in the order draw,
     /// interface (then the music, if the update changed its volume or stopped it), step. A draw
     /// tells the hash of the frame it painted (`-` if it painted none) and the camera it drew
-    /// with (none without a game), a step the new date (none without a game),
+    /// with (none without a game; between two zoom levels `zoom=0 scale=N`), a step the new date
+    /// (none without a game),
     /// then what the managers did: `sim seed N` for each seeding of the generator (the
     /// wall clock's seconds, or `--seed`'s), which a replay uses again, `sim step MS`
     /// for a step the game ran and `sim month M Y` when it acted on the month flag of the one
@@ -122,8 +123,13 @@ impl App<'_> {
                 false => "-".into(),
             };
             lines.push(match self.drawn_at {
-                Some(((x, y), zoom, rotation, _)) => {
-                    format!("{lead} draw {hash} view={x},{y} rotation={rotation} zoom={zoom}")
+                Some(look) => {
+                    let ((x, y), zoom, rotation) = (look.scroll, look.zoom, look.rotation);
+                    let scale = (look.lens)
+                        .map_or_else(String::new, |l| format!(" scale={}", l.scale.get()));
+                    format!(
+                        "{lead} draw {hash} view={x},{y} rotation={rotation} zoom={zoom}{scale}"
+                    )
                 }
                 None => format!("{lead} draw {hash}"),
             });

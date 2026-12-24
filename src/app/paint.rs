@@ -1,7 +1,41 @@
 //! The picture of a pass: the map staged again after an edit, and the window painted when its
-//! look changed.
+//! look changed. Under a lens the map is drawn at normal zoom, more of it than the window shows,
+//! and resampled: the next steps of a pinch then draw only what comes into view.
 
 use super::*;
+use crate::camera::{Lens, ONE};
+use crate::render::resample::resample;
+
+/// What the camera and the grid looked like when a frame was painted: the frame changes with
+/// nothing else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Look {
+    pub(super) scroll: (i32, i32),
+    pub(super) zoom: i32,
+    pub(super) rotation: u8,
+    pub(super) grid: bool,
+    pub(super) lens: Option<Lens>,
+}
+
+impl Look {
+    pub(super) fn of(camera: &Camera, grid: bool) -> Look {
+        Look {
+            scroll: camera.scroll,
+            zoom: camera.zoom,
+            rotation: camera.rotation,
+            grid,
+            lens: camera.lens,
+        }
+    }
+}
+
+/// What the frame shows of the map, and the view point of the top left pixel of the drawing it
+/// was made from: the window's scroll, but under a lens the corner of [`App::map`].
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Painted {
+    pub(super) look: Look,
+    at: (i32, i32),
+}
 
 /// What the log must not see of the pictures drawn between two firings of the draw timer: a replay
 /// draws none of them, and must log the same.
@@ -28,7 +62,7 @@ impl App<'_> {
         }
         let painted = self.paint();
         self.logged = replay.unwrap_or(painted);
-        self.drew = painted || self.logged;
+        self.drew |= painted || self.logged;
     }
 
     /// Whether the interface changed since it was painted last.
@@ -40,45 +74,23 @@ impl App<'_> {
     /// interface changed.
     pub(super) fn paint(&mut self) -> bool {
         let look = self.look();
-        let moved = self.painted != look;
+        let moved = self.painted.map(|p| p.look) != look;
         let stale = std::mem::take(&mut self.stale);
         self.between = None;
         if !moved && stale.is_none() && !self.interface_changed() {
             return false;
         }
-        // The one place that draws the map; the zoom of the camera applies here.
-        let target = match self.ui {
-            Some(_) => &mut self.map,
-            None => &mut self.frame,
-        };
-        if let Some(game) = &self.game
-            && (moved || stale.is_some())
-        {
-            let (x, y) = game.camera.scroll;
-            let (zoom, grid) = (game.camera.zoom, game.grid);
-            // Where the picture was drawn, when it only has to be shifted.
-            let from = (self.painted)
-                .filter(|&(_, z, r, g)| (z, r, g) == (zoom, game.camera.rotation, grid))
-                .filter(|_| stale.is_none());
-            match (moved, from) {
-                (true, Some((old, ..))) => {
-                    game.staged.scroll(target, old, (x, y), zoom, grid);
-                }
-                (true, None) => game.staged.draw(target, x, y, zoom, grid),
-                (false, _) => {
-                    game.staged
-                        .redraw(target, x, y, zoom, grid, &stale.unwrap_or_default())
-                }
-            }
-            self.painted = look;
+        if moved || stale.is_some() {
+            self.draw_map(moved, stale);
         }
+        let lensed = self.painted.filter(|p| p.look.lens.is_some());
+        let camera = self.game.as_ref().map(|g| &g.camera);
         if let Some(ui) = &mut self.ui {
             let map = &self.map;
-            let game = self.game.is_some();
-            ui.paint(&mut self.frame, &mut |frame, rect| {
-                if game {
-                    copy_rect(frame, map, rect);
-                }
+            ui.paint(&mut self.frame, &mut |frame, rect| match (camera, lensed) {
+                (Some(camera), Some(held)) => through_lens(frame, rect, camera, map, held.at),
+                (Some(_), None) => copy_rect(frame, map, rect),
+                (None, _) => {}
             });
             // The cost of the pending object or of the brush, next to the pointer (placing 4.5,
             // terrain editing 7.3).
@@ -89,22 +101,146 @@ impl App<'_> {
             if self.timers.speed.developer() {
                 ui.corner_text(&mut self.frame, b"developer mode");
             }
+        } else if let (Some(camera), Some(held)) = (camera, lensed) {
+            let window = (0, 0, self.frame.width as i32, self.frame.height as i32);
+            through_lens(&mut self.frame, window, camera, &self.map, held.at);
         }
         true
     }
 
-    /// Draws the map where the view has moved to since the last picture, between two firings of the
-    /// draw timer; whether it did. The timers, the animations and the log do not see it.
+    /// Draws the map as the camera looks at it now, the one place that draws it, keeping what the
+    /// picture painted last holds of it: the zoom of the camera applies here.
+    fn draw_map(&mut self, moved: bool, stale: Option<Vec<[i32; 4]>>) {
+        let Some(look) = self.look() else { return };
+        if look.lens.is_some() {
+            return self.draw_under_lens(look, stale);
+        }
+        match self.ui {
+            Some(_)
+                if (self.map.width, self.map.height) != (self.frame.width, self.frame.height) =>
+            {
+                self.map = Framebuffer::new(self.frame.width, self.frame.height);
+            }
+            Some(_) => {}
+            None => self.map = Framebuffer::new(0, 0),
+        }
+        let target = match self.ui {
+            Some(_) => &mut self.map,
+            None => &mut self.frame,
+        };
+        let Some(game) = &self.game else { return };
+        let ((x, y), zoom, grid) = (look.scroll, look.zoom, look.grid);
+        // Where the picture was drawn, when it only has to be shifted. One drawn for a lens is no
+        // picture of the window.
+        let from = (self.painted.map(|p| p.look))
+            .filter(|old| (old.zoom, old.rotation, old.grid) == (zoom, look.rotation, grid))
+            .filter(|old| old.lens.is_none() && stale.is_none());
+        match (moved, from) {
+            (true, Some(old)) => {
+                game.staged.scroll(target, old.scroll, (x, y), zoom, grid);
+            }
+            (true, None) => game.staged.draw(target, x, y, zoom, grid),
+            (false, _) => game
+                .staged
+                .redraw(target, x, y, zoom, grid, &stale.unwrap_or_default()),
+        }
+        self.painted = Some(Painted { look, at: (x, y) });
+    }
+
+    /// Makes `map` hold what the lens of `look` shows: the drawing kept is mended and covers what
+    /// came into view, else the part needed is drawn.
+    fn draw_under_lens(&mut self, look: Look, stale: Option<Vec<[i32; 4]>>) {
+        let held = self.held_for(look);
+        let Some(game) = &self.game else { return };
+        let at = match held {
+            Some(at) => {
+                if let Some(rects) = stale {
+                    game.staged
+                        .redraw(&mut self.map, at.0, at.1, 0, look.grid, &rects);
+                }
+                at
+            }
+            None => {
+                self.map = Framebuffer::new(0, 0);
+                (0, 0)
+            }
+        };
+        let need = game.camera.need();
+        let at = game.staged.cover(&mut self.map, at, need, look.grid);
+        self.painted = Some(Painted { look, at });
+    }
+
+    /// Where the drawing kept in `map` starts, when a lens showing `look` can go on from it: a
+    /// drawing at normal zoom from the same side with the same grid.
+    fn held_for(&self, look: Look) -> Option<(i32, i32)> {
+        let painted = self.painted?;
+        let good = self.map.width > 0
+            && painted.look.zoom == 0
+            && (painted.look.rotation, painted.look.grid) == (look.rotation, look.grid);
+        good.then_some(painted.at)
+    }
+
+    /// With the view where a replay's last picture has it, cuts the drawing kept for a lens to the
+    /// box the window reads. Whether a change in it is then painted, and logged, depends on the view
+    /// and the world alone, not on what the repaints between two draws covered.
+    fn cut_at_rest(&mut self) {
+        let Some(look) = self.look().filter(|look| look.lens.is_some()) else {
+            return;
+        };
+        let last = (self.between.map(|last| last.look)).or(self.painted.map(|p| p.look));
+        if last != Some(look) {
+            return;
+        }
+        // The fingers went away and came back: the last picture shows the view elsewhere.
+        self.drew |= self.repaint();
+        let (Some(game), Some(painted)) = (&self.game, &mut self.painted) else {
+            return;
+        };
+        let [left, top, right, bottom] = game.camera.need();
+        let size = ((right - left) as u32, (bottom - top) as u32);
+        if (self.map.width, self.map.height) == size {
+            return;
+        }
+        let from = (left - painted.at.0, top - painted.at.1);
+        self.map = cut(&self.map, (from.0 as usize, from.1 as usize), size);
+        painted.at = (left, top);
+    }
+
+    /// The size of the drawing of the map that the next paint mends and the view point of its top
+    /// left pixel: under a lens whatever the camera did since it was drawn, else the window as it
+    /// was painted. `None` when the next paint draws the map anew.
+    fn mended(&self) -> Option<((u32, u32), (i32, i32))> {
+        let look = self.look()?;
+        if look.lens.is_some() {
+            let at = self.held_for(look)?;
+            return Some(((self.map.width, self.map.height), at));
+        }
+        let window = (self.frame.width, self.frame.height);
+        (self.painted?.look == look).then_some((window, look.scroll))
+    }
+
+    /// Draws the map where a drag or a pinch has taken the view since the last picture, between two
+    /// firings of the draw timer; whether it did. The timers, the animations and the log do not see
+    /// it.
     pub fn repaint_scroll(&mut self) -> bool {
-        let (Some(look @ (old, z, r, g)), Some((now, nz, nr, ng))) = (self.painted, self.look())
+        let (Some(old), Some(now)) = (self.painted.map(|p| p.look), self.look()) else {
+            return false;
+        };
+        // A change from one level to another waits for the draw timer; a pinch does not.
+        let level_change = now.zoom != old.zoom && now.lens.is_none() && old.lens.is_none();
+        let turned = (now.rotation, now.grid) != (old.rotation, old.grid);
+        !(self.fired.draw || turned || level_change) && self.repaint()
+    }
+
+    /// Paints the view where it is now if the last picture shows it elsewhere, and keeps that from
+    /// the log; whether it did.
+    fn repaint(&mut self) -> bool {
+        let Some(old) = (self.painted.map(|p| p.look)).filter(|&old| Some(old) != self.look())
         else {
             return false;
         };
-        if self.fired.draw || (nz, nr, ng) != (z, r, g) || now == old {
-            return false;
-        }
         let mut between = self.between.unwrap_or(Between {
-            look,
+            look: old,
             interface: false,
         });
         between.interface |= self.interface_changed();
@@ -174,8 +310,9 @@ impl App<'_> {
             self.renderer.catalogue(),
             game.view.hide,
         );
-        let target = self.ui.as_ref().map_or(&self.frame, |_| &self.map);
-        let size = (target.width, target.height);
+        // What the window shows, not what was drawn for it: a take-out changes the game.
+        let (width, height) = game.camera.seen();
+        let size = (width.max(0) as u32, height.max(0) as u32);
         let (scroll, zoom) = (game.camera.scroll, game.camera.zoom);
         for &(building, unit) in &drawn.leave {
             if game.staged.in_view(building, size, scroll, zoom) {
@@ -188,14 +325,15 @@ impl App<'_> {
         want.marks.extend(game.selection);
         game.dozer_extra(&mut want);
         want.marks.extend(game.assign_marks());
+        self.cut_at_rest();
+        let mended = self.mended();
+        playing!(self, game);
+        let window = ((self.frame.width, self.frame.height), game.camera.scroll);
+        let (size, at) = mended.unwrap_or(window);
         if !dirty && want == game.extra {
             // Only the frames of the idle animations moved: no new staging.
-            let size = (self.frame.width, self.frame.height);
-            let at = (game.camera.scroll, game.camera.zoom);
-            let rects = game.staged.reframe(&want.idle, size, at.0, at.1);
-            let drawn = self.painted.is_some()
-                && self.painted == Some((at.0, at.1, game.camera.rotation, game.grid));
-            match (drawn, rects) {
+            let rects = game.staged.reframe(&want.idle, size, at, game.camera.zoom);
+            match (mended.is_some(), rects) {
                 (true, Some(rects)) if !rects.is_empty() => {
                     self.stale.get_or_insert_default().extend(rects)
                 }
@@ -214,22 +352,10 @@ impl App<'_> {
             Ok(staged) => {
                 let old = std::mem::replace(&mut game.staged, staged);
                 // The map drawn for the old staging is mended where the new one differs.
-                let (x, y) = game.camera.scroll;
-                let size = (self.frame.width, self.frame.height);
-                let drawn = self.painted.is_some()
-                    && self.painted
-                        == Some((
-                            game.camera.scroll,
-                            game.camera.zoom,
-                            game.camera.rotation,
-                            game.grid,
-                        ));
-                let changes = drawn
-                    .then(|| {
-                        game.staged
-                            .changes(&old, size, (x, y), game.camera.zoom, game.grid)
-                    })
-                    .flatten();
+                let changes = mended.and_then(|_| {
+                    game.staged
+                        .changes(&old, size, at, game.camera.zoom, game.grid)
+                });
                 match changes {
                     Some(rects) => self.stale.get_or_insert_default().extend(rects),
                     None => (self.painted, self.stale) = (None, None),
@@ -245,10 +371,37 @@ impl App<'_> {
 
     /// The camera as it looks now; `None` without a game.
     pub(super) fn look(&self) -> Option<Look> {
-        self.game
-            .as_ref()
-            .map(|g| (g.camera.scroll, g.camera.zoom, g.camera.rotation, g.grid))
+        self.game.as_ref().map(|g| Look::of(&g.camera, g.grid))
     }
+}
+
+/// Fills the rectangle of `to`, a picture of the window, with what the camera's lens shows there,
+/// from `held`, a drawing at normal zoom whose top left pixel is the view point `at`.
+pub(super) fn through_lens(
+    to: &mut Framebuffer,
+    rect: (i32, i32, i32, i32),
+    camera: &Camera,
+    held: &Framebuffer,
+    at: (i32, i32),
+) {
+    let (x, y) = camera.corner();
+    let corner = (x - i64::from(at.0) * ONE, y - i64::from(at.1) * ONE);
+    resample(to, rect, held, corner, camera.step());
+}
+
+/// The part of `from` of this size whose top left pixel is at (`left`, `top`), inside it.
+fn cut(
+    from: &Framebuffer,
+    (left, top): (usize, usize),
+    (width, height): (u32, u32),
+) -> Framebuffer {
+    let mut part = Framebuffer::new(width, height);
+    let row = width as usize * 4;
+    for (y, line) in part.pixels.chunks_exact_mut(row).enumerate() {
+        let start = ((top + y) * from.width as usize + left) * 4;
+        line.copy_from_slice(&from.pixels[start..start + row]);
+    }
+    part
 }
 
 /// Copies the rectangle (left, top, width, height) of `from` to the same place of `to`, clipped.
@@ -324,12 +477,7 @@ impl Game {
 
     /// The centre of the map view in view space, where the sounds are heard from (sound 5).
     pub(super) fn listener(&self) -> (i64, i64) {
-        let camera = &self.camera;
-        let (w, h) = (i64::from(camera.size.0), i64::from(camera.size.1));
-        (
-            i64::from(camera.scroll.0) + w / 2,
-            i64::from(camera.scroll.1) + h / 2,
-        )
+        self.camera.centre()
     }
 
     /// The rotor loops of the helicopters that play, as the sound object holds them (staff 7.11.2):
@@ -359,15 +507,15 @@ impl Game {
             listener: self.listener(),
             rotation: self.camera.rotation,
             zoom: self.camera.zoom,
+            scale: self.camera.lens.map(|l| l.scale),
             global: self.global,
             fixes: self.world.fixes,
         }
     }
 
     /// A world point in the view space of the camera.
-    pub(super) fn view_of(&self, (x, y, z): (i32, i32, i32)) -> (i64, i64) {
-        let camera = &self.camera;
-        zoom_view(camera.zoom, project(camera.rotation, x, y, z))
+    pub(super) fn view_of(&self, at: (i32, i32, i32)) -> (i64, i64) {
+        self.camera.placed(at)
     }
 
     /// Places sounds (entity, file, voice, base term) at their entity's position in the view

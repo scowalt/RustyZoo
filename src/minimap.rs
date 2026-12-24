@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use crate::Framebuffer;
-use crate::camera::Camera;
+use crate::camera::{Camera, Lens};
 use crate::config::{Config, to_int};
 use crate::entity::{Catalogue, type_of};
 use crate::text::fill_color;
@@ -37,8 +37,8 @@ const TERRAIN: [&str; 18] = [
     "Gunnite",
 ];
 
-/// The scroll, zoom and rotation a picture was made for.
-type Look = ((i32, i32), i32, u8);
+/// The scroll, zoom, rotation and lens a picture was made for.
+type Look = ((i32, i32), i32, u8, Option<Lens>);
 
 /// The colours of a colour file (10.2).
 #[derive(Default)]
@@ -247,7 +247,7 @@ impl Minimap {
     /// Whether the picture is due at the clock `now` (ms): at the first pass after a view move and
     /// otherwise every `interval` milliseconds.
     pub(crate) fn due(&mut self, now: u64, camera: &Camera) -> bool {
-        let look = (camera.scroll, camera.zoom, camera.rotation);
+        let look = (camera.scroll, camera.zoom, camera.rotation, camera.lens);
         let due = self.last.is_none_or(|(at, was)| {
             was != look
                 || i64::try_from(now.saturating_sub(at)).unwrap_or(i64::MAX) >= self.interval
@@ -278,7 +278,7 @@ impl Minimap {
         };
         let (wx, wy, _) = camera.centre_point(&world.zoo);
         let (gx, gy) = grid.cell(wx / 64, wy / 64);
-        let frame = Frame::of(grid, camera.size, camera.zoom, (gx, gy));
+        let frame = Frame::of(grid, camera.seen(), camera.zoom, (gx, gy));
         let block = Block::of(grid, (size.0.into(), size.1.into()), (gx, gy));
         let view = self.colors.get("ScreenView");
         for r in block.r0..block.r0 + block.rows {

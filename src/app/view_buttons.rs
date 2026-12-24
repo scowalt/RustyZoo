@@ -103,6 +103,35 @@ impl App<'_> {
         }
     }
 
+    /// Draws the map view alone, as it is seen, into the picture the snapshot takes: `map` with
+    /// an interface, else `frame`. The next paint draws the map anew.
+    pub(super) fn draw_map_alone(&mut self) {
+        let window = (self.frame.width, self.frame.height);
+        let Some(game) = &self.game else { return };
+        let target = match self.ui {
+            Some(_) => &mut self.map,
+            None => &mut self.frame,
+        };
+        if (target.width, target.height) != window {
+            *target = Framebuffer::new(window.0, window.1);
+        }
+        let camera = &game.camera;
+        match camera.lens {
+            Some(_) => {
+                let mut held = Framebuffer::new(0, 0);
+                let need = camera.need();
+                let at = game.staged.cover(&mut held, (0, 0), need, game.grid);
+                let whole = (0, 0, window.0 as i32, window.1 as i32);
+                through_lens(target, whole, camera, &held, at);
+            }
+            None => {
+                let (x, y) = camera.scroll;
+                game.staged.draw(target, x, y, camera.zoom, game.grid);
+            }
+        }
+        (self.painted, self.stale) = (None, None);
+    }
+
     /// The snapshot button (point 8 to 12): the busy cursor, the picture, the file and the message.
     fn snapshot(&mut self) {
         if self.game.is_none() {
@@ -115,16 +144,7 @@ impl App<'_> {
             self.paint();
         } else {
             self.restage();
-            if let Some(game) = &self.game {
-                let (x, y) = game.camera.scroll;
-                let target = if self.ui.is_some() {
-                    &mut self.map
-                } else {
-                    &mut self.frame
-                };
-                game.staged.draw(target, x, y, game.camera.zoom, game.grid);
-            }
-            (self.painted, self.stale) = (None, None);
+            self.draw_map_alone();
         }
         let image = if shift || self.ui.is_none() {
             &self.frame

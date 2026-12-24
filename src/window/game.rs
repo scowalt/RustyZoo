@@ -500,6 +500,7 @@ impl Play<'_> {
         }
         state.mouse_commands(|at| screen.pointer(at), commands)?;
         state.pan_command(|| screen.pan_scale(), commands)?;
+        state.scale_command(|at| screen.pointer(at), commands)?;
         // Without the focus the sound is silent, the voices running on.
         sound.focus(focused(screen.canvas.window().window_flags().into()));
         // Minimised or hidden: nothing runs until something happens (a close request still
@@ -553,10 +554,10 @@ impl Play<'_> {
             commands.splice(0..0, stream.commands(&self.app));
         }
         let now = sdl3::timer::ticks() - self.start;
-        // Fingers move the view between two draws too; every other scroll waits for the draw timer.
-        let panned = commands.iter().any(|c| matches!(c, Command::Pan(..)));
+        // Fingers move and scale the view between two draws too; all else waits for the draw timer.
+        let moved = (commands.iter()).any(|c| matches!(c, Command::Pan(..) | Command::Scale(..)));
         let painted =
-            self.app.pass(now, commands).is_some() || (panned && self.app.repaint_scroll());
+            self.app.pass(now, commands).is_some() || (moved && self.app.repaint_scroll());
         if painted {
             texture.update(None, &self.app.frame().pixels, size.0 as usize * 4)?;
         }
@@ -580,6 +581,7 @@ impl Play<'_> {
         // A button of the options window may have switched them too.
         state.alternate = self.app.alternate_cursors();
         state.touch.target = self.app.finger_target();
+        state.touch.scale = self.app.scale();
         self.shown |= painted;
         let exposed = self.shown && take(&mut state.exposed);
         show_pass((screen, texture), self.app.frame(), (painted, exposed))?;
