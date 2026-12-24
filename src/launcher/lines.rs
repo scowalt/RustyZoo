@@ -17,9 +17,12 @@ pub(super) fn folder_line(folder: Option<&Path>, french: bool, short: bool) -> S
     }
 }
 
-/// The line under the folder: whether it holds the game.
+/// The line under the folder: whether it holds the game, or what to do while it is copied.
 pub(super) fn status(state: &State) -> String {
     let fr = state.french;
+    if state.copying() {
+        return text::KEEP_OPEN.get(fr).into();
+    }
     match (state.language, &state.folder) {
         (Some(_), _) if state.data != install::Data::Full => text::TRIAL_FOUND.get(fr).into(),
         (Some(lcid), _) => text::FOUND.fill(fr, &[&language_name(lcid, fr)]),

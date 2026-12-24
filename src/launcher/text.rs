@@ -124,6 +124,8 @@ table! {
     GAME_FOLDER = "Game folder", "Dossier du jeu";
     IN_APP = "Zoo Tycoon files are in this app", "Les fichiers de Zoo Tycoon sont dans cette app";
     BROWSE = "Browse...", "Parcourir";
+    COPYING = "Copying the game files...", "Copie des fichiers du jeu...";
+    KEEP_OPEN = "Keep this app open until the copy is done.", "Gardez cette app ouverte jusqu'à la fin de la copie.";
     ICLOUD_ON = "iCloud: on", "iCloud : activé";
     ICLOUD_CHECKING = "iCloud: checking", "iCloud : vérification";
     ICLOUD_NO_ACCOUNT = "iCloud: off. Sign in from Settings.", "iCloud : désactivé. Connectez-vous dans Réglages.";

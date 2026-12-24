@@ -164,7 +164,13 @@ pub(crate) enum Look {
 
 /// `c` moved toward `to` by `num` out of 16.
 fn mix(c: Rgb, to: u8, num: i32) -> Rgb {
-    c.map(|v| (i32::from(v) + (i32::from(to) - i32::from(v)) * num / 16) as u8)
+    blend(c, [to; 3], num)
+}
+
+/// `c` moved toward the colour `to` by `num` out of 16.
+pub(super) fn blend(c: Rgb, to: Rgb, num: i32) -> Rgb {
+    let step = |i: usize| i32::from(c[i]) + (i32::from(to[i]) - i32::from(c[i])) * num / 16;
+    [0, 1, 2].map(|i| step(i) as u8)
 }
 
 /// The colours `[face, light, dark]` of a button in `look`, and how far its text moves: lit is
