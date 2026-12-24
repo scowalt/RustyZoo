@@ -60,7 +60,7 @@ impl App<'_> {
         let point = game.camera.pick(&game.world.zoo, ui.pointer());
         let aim = place::unit::Aim {
             point: (point.0, point.1),
-            row: i64::from(game.camera.scroll.1) + i64::from(ui.pointer().1),
+            row: game.camera.row(ui.pointer()),
             zoom: game.camera.zoom,
         };
         let at = |ty, point: (i64, i64)| {

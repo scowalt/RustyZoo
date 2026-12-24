@@ -137,11 +137,7 @@ impl<'a> App<'a> {
     /// The size of the map on the screen, 1 at normal zoom, 0.5 zoomed out and 2 zoomed in: what a
     /// pinch starts from. `None` without a game.
     pub fn scale(&self) -> Option<f32> {
-        self.game.as_ref().map(|g| match g.camera.zoom {
-            ..=-2 => 0.5,
-            2.. => 2.0,
-            _ => 1.0,
-        })
+        (self.game.as_ref()).map(|g| g.camera.scale().get() as f32 / 10_000.0)
     }
 
     /// Whether the last pass began a long operation, which shows the busy cursor (string tables

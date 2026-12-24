@@ -35,9 +35,9 @@ SDL3 is used only there, built from source and linked statically.
 - `cursor`: the mouse cursors read from the resource DLLs.
 - `audio`, `music`, `soundscape`: sound playback on SDL3; menu music; the ambient one-shots of a game.
 - `movie`, `intro`, `startup`: AVI and Indeo 5 decoding; which intro movies play; the start-up picture.
-- `zoom`, `camera`: the zoom levels; the camera and its scroll range.
+- `zoom`, `camera`: the zoom levels and the sizes between them; the camera and its scroll range.
 - `minimap`: the minimap of the main bar: the tiles as a diamond in the view's rotation, the view frame and the click that centres the view.
-- `render`: draws a whole map at the three zoom levels: staging, ordering, picking.
+- `render`: draws a whole map at the three zoom levels: staging, ordering, picking; `render/resample` shows a drawing at normal zoom at the sizes between.
 
 ## Interface
 
@@ -46,7 +46,7 @@ SDL3 is used only there, built from source and linked statically.
 - `panel`, `status`: the information panels; the zoo status window tabs.
 - `build`: the current tool and the construction and objects panels.
 - `input`: keyboard and mouse of the map view, turned into commands.
-- `touch`: fingers on a touch screen (tap, long press, drag, two-finger scroll) as mouse messages and scroll commands; no SDL.
+- `touch`: fingers on a touch screen (tap, long press, drag, two-finger scroll and pinch) as mouse messages and scroll commands; no SDL.
 - `app`: the game state of the map view and its pass, driven by commands: log, undo, saves, interface actions.
 - `timing`: the three timers of the main loop and the calendar.
 - `framelog`, `probe`: the run log with frame hashes; what a windowed run reports.
