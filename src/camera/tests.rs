@@ -4,6 +4,7 @@ use super::*;
 use crate::config::Config;
 use crate::render::order::ground_height;
 use crate::zoo::Tile;
+use crate::zoom::Scale;
 
 fn map(width: u32, height: u32, elevation: i32) -> Zoo {
     let tile = Tile {
@@ -717,4 +718,297 @@ fn the_enhanced_full_screen_band_is_never_narrower_than_two_pixels() {
         );
     }
     assert_eq!([4, 5, 1018, 1019].map(|x| hit(5, x)), [-32, 0, 0, 32]);
+}
+
+fn scale(n: u32) -> Scale {
+    Scale::new(n)
+}
+
+/// A camera whose window has the middle of the map at its centre.
+fn over_the_middle(map: &Zoo, size: (i32, i32)) -> Camera {
+    let mut c = camera(0, 0, (0, 0), 1, size);
+    c.centre_on(map, map.width / 2, map.height / 2);
+    c
+}
+
+/// Numbers from 0 to `below - 1`, the same on every run.
+fn dice(state: &mut u64) -> impl FnMut(u64) -> u64 + '_ {
+    move |below| {
+        *state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        (*state >> 33) % below
+    }
+}
+
+#[test]
+fn the_ground_under_the_fingers_stays_under_them() {
+    let beach = map(150, 150, 0);
+    let mut c = over_the_middle(&beach, (800, 600));
+    let mut state = 7;
+    let mut roll = dice(&mut state);
+    let middle = c.centre_point(&beach);
+    for n in 0..4000 {
+        // Near the middle of the map, where no range check moves the view.
+        let here = c.centre_point(&beach);
+        if (here.0 - middle.0).abs().max((here.1 - middle.1).abs()) > 1500 {
+            c.centre_on(&beach, 75, 75);
+        }
+        if roll(3) == 0 {
+            let (dx, dy) = (roll(61) as i32 - 30, roll(61) as i32 - 30);
+            c.pan_by(&beach, dx, dy);
+            continue;
+        }
+        let to = match roll(8) {
+            0 => Scale::OUT,
+            1 => Scale::NORMAL,
+            2 => Scale::IN,
+            _ => scale(5_000 + roll(15_001) as u32),
+        };
+        let at = (roll(800) as i32, roll(600) as i32);
+        let (before, was) = (c.view_point(at), c.scale());
+        c.rescale(&beach, at, to);
+        let after = c.view_point(at);
+        // One pixel of the window, at the smaller of the two sizes.
+        let pixel = (was.step().max(to.step()) + ONE - 1) / ONE;
+        assert!(
+            (after.0 - before.0).abs() <= pixel && (after.1 - before.1).abs() <= pixel,
+            "step {n}: {was:?} to {to:?} at {at:?} moved {before:?} to {after:?}"
+        );
+    }
+}
+
+#[test]
+fn a_finger_drag_under_a_lens_moves_the_ground_with_it() {
+    let beach = map(150, 150, 0);
+    let mut c = over_the_middle(&beach, (800, 600));
+    c.rescale(&beach, (400, 300), scale(8_000));
+    let before = c.view_point((100, 100));
+    c.pan_by(&beach, -40, 24);
+    // 40 and 24 pixels of the window are 50 and 30 of the drawing.
+    let moved = c.view_point((100, 100));
+    assert_eq!((moved.0 - before.0, moved.1 - before.1), (-50, 30));
+}
+
+#[test]
+fn a_pinch_in_and_back_about_one_point_gives_the_scroll_it_began_with() {
+    let beach = map(75, 75, 0);
+    for at in [(0, 0), (512, 384), (1023, 767), (77, 500)] {
+        let mut c = over_the_middle(&beach, BEACH);
+        let began = c.scroll;
+        c.rescale(&beach, at, scale(15_000));
+        assert!(c.lens.is_some());
+        c.rescale(&beach, at, Scale::NORMAL);
+        assert_eq!((c.zoom, c.lens, c.scroll), (0, None, began), "{at:?}");
+    }
+}
+
+#[test]
+fn at_exactly_a_level_there_is_no_lens_and_the_zoom_value_is_the_levels() {
+    let beach = map(75, 75, 0);
+    let mut c = over_the_middle(&beach, BEACH);
+    for (to, zoom) in [(Scale::OUT, -2), (Scale::IN, 2), (Scale::NORMAL, 0)] {
+        let off = if to == Scale::IN {
+            19_999
+        } else {
+            to.get() + 1
+        };
+        c.rescale(&beach, (300, 200), scale(off));
+        assert_eq!((c.zoom, c.scale().nearest()), (0, zoom));
+        assert!(c.lens.is_some(), "{to:?}");
+        c.rescale(&beach, (300, 200), to);
+        assert_eq!((c.zoom, c.lens, c.scale()), (zoom, None, to));
+    }
+}
+
+#[test]
+fn only_a_pinch_onto_another_level_counts_as_a_zoom_change() {
+    let beach = map(75, 75, 0);
+    let mut c = over_the_middle(&beach, BEACH);
+    c.take_viewed();
+    for (to, changed) in [(8_000, false), (5_000, true), (6_000, true), (9_000, false)] {
+        c.rescale(&beach, (512, 384), scale(to));
+        assert_eq!(c.take_viewed(), changed, "{to}");
+    }
+}
+
+/// The box of the map and the window in the view space of the zoom value, in 1/65536.
+fn box_and_window(map: &Zoo, c: &Camera) -> ([i64; 4], [i64; 4]) {
+    let (x0, x1, y0, y1) = the_box(map, c);
+    let (x, y) = c.corner();
+    let (w, h) = (i64::from(c.size.0), i64::from(c.size.1));
+    let step = c.step();
+    (
+        [x0 * ONE, y0 * ONE, x1 * ONE, y1 * ONE],
+        [x, y, x + w * step, y + h * step],
+    )
+}
+
+#[test]
+fn a_pinch_stops_at_the_limits_of_the_map_as_a_level_does() {
+    let beach = map(75, 75, 0);
+    for to in [5_000, 5_001, 7_500, 10_000, 14_000, 19_999, 20_000] {
+        // The centre of the view stays inside the map, by the margin of the scale.
+        let mut c = camera(0, 0, (0, -4000), 1, BEACH);
+        c.rescale(&beach, (0, 0), scale(to));
+        if c.scale() == Scale::NORMAL {
+            c.rescale(&beach, (0, 0), scale(9_999));
+        }
+        for _ in 0..200 {
+            c.pan_by(&beach, -300, -300);
+        }
+        let margin = 128 * scale(to).step() / ONE;
+        let (wx, wy, _) = c.centre_point(&beach);
+        // The pick on flat ground is 8 units off, at the levels too.
+        assert!(
+            wx >= margin - 8 && wy >= margin - 8,
+            "{to}: {wx},{wy} margin {margin}"
+        );
+        // And with `view_in_map`, the window stays inside the box of the map.
+        let mut c = inside(0, 0, (0, -4000), BEACH, &beach);
+        c.rescale(&beach, (0, 0), scale(to));
+        for dir in [(300, 0), (-300, -300), (0, 300), (-300, 300)] {
+            for _ in 0..200 {
+                c.pan_by(&beach, dir.0, dir.1);
+                let (map, window) = box_and_window(&beach, &c);
+                let slack = 2 * ONE;
+                assert!(
+                    map[0] - slack <= window[0]
+                        && map[1] - slack <= window[1]
+                        && window[2] <= map[2] + slack
+                        && window[3] <= map[3] + slack,
+                    "{to} {dir:?}: {window:?} outside {map:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn under_a_lens_the_buttons_go_to_the_next_level_that_way_and_keep_the_middle() {
+    let beach = map(75, 75, 0);
+    for (from, zoom_in, level) in [
+        (8_000, true, 0),
+        (8_000, false, -2),
+        (15_000, true, 2),
+        (15_000, false, 0),
+    ] {
+        let mut c = over_the_middle(&beach, BEACH);
+        c.rescale(&beach, (512, 384), scale(from));
+        let tile = c.tile_under(&beach, (512, 384)).unwrap();
+        c.zoom(&beach, None, zoom_in);
+        assert_eq!((c.zoom, c.lens), (level, None), "{from} in {zoom_in}");
+        let now = window_point(&c, &beach, tile.0, tile.1);
+        assert_eq!(now, (512, 384), "{from} in {zoom_in}");
+    }
+}
+
+#[test]
+fn a_turn_under_a_lens_keeps_the_scale_and_the_tile() {
+    let beach = map(75, 75, 0);
+    let mut c = over_the_middle(&beach, BEACH);
+    c.rescale(&beach, (512, 384), scale(15_000));
+    let tile = c.tile_under(&beach, (512, 384)).unwrap();
+    c.rotate(&beach, None, true);
+    assert_eq!(c.scale(), scale(15_000));
+    let under = c.tile_under(&beach, (512, 384)).unwrap();
+    assert!(
+        under.0.abs_diff(tile.0) <= 2 && under.1.abs_diff(tile.1) <= 2,
+        "{tile:?} became {under:?}"
+    );
+}
+
+#[test]
+fn a_save_under_a_lens_stores_the_nearest_level_with_the_same_middle() {
+    let beach = map(75, 75, 0);
+    for (to, level) in [(5_500, -2), (9_000, 0), (13_000, 0), (19_000, 2)] {
+        let mut c = over_the_middle(&beach, BEACH);
+        c.rescale(&beach, (100, 700), scale(to));
+        let middle = c.view_point((512, 384));
+        let stored = c.view();
+        assert_eq!(stored.zoom, level, "{to}");
+        let again = Camera::open(&stored, BEACH, Settings::default());
+        let there = again.view_point((512, 384));
+        assert!(
+            (there.0 - middle.0).abs() <= 2 && (there.1 - middle.1).abs() <= 2,
+            "{to}: {middle:?} stored as {there:?}"
+        );
+    }
+}
+
+#[test]
+fn full_screen_at_800_wide_a_pinch_passes_normal_size_and_the_zoom_button_does_not() {
+    let beach = map(75, 75, 0);
+    let mut c = over_the_middle(&beach, (800, 600));
+    // A lens above normal size goes to the normal level with the switch.
+    c.rescale(&beach, (400, 300), scale(15_000));
+    c.set_fullscreen(&beach, None, true);
+    assert_eq!((c.zoom, c.lens), (0, None));
+    for to in [19_000, 20_000, 10_001] {
+        c.rescale(&beach, (400, 300), scale(to));
+        assert_eq!(c.scale(), scale(to));
+        // Its button offers no more, from a lens or the level.
+        c.zoom(&beach, None, true);
+        assert_eq!(c.scale(), scale(to), "zoom in refused at {to}");
+        c.zoom(&beach, None, false);
+        assert_eq!((c.zoom, c.lens), (0, None), "out from {to}");
+        c.zoom(&beach, None, true);
+        assert_eq!((c.zoom, c.lens), (0, None), "in refused at normal size");
+    }
+    // A switch of the screen mode takes a level above normal size back too.
+    c.rescale(&beach, (400, 300), Scale::IN);
+    assert_eq!((c.zoom, c.lens), (2, None));
+    c.set_fullscreen(&beach, None, true);
+    assert_eq!((c.zoom, c.lens), (0, None));
+    // A lens below normal size stays through the switch, and its button goes to normal size.
+    c.rescale(&beach, (400, 300), scale(7_000));
+    c.set_fullscreen(&beach, None, true);
+    assert_eq!(c.scale(), scale(7_000));
+    c.zoom(&beach, None, true);
+    assert_eq!((c.zoom, c.lens), (0, None));
+}
+
+#[test]
+fn following_keeps_the_unit_in_the_middle_under_a_lens() {
+    let beach = map(75, 75, 0);
+    let mut c = over_the_middle(&beach, BEACH);
+    c.rescale(&beach, (512, 384), scale(13_700));
+    let unit = (64 * 20 + 17, 64 * 31 + 5, 0);
+    c.centre_on_point(&beach, unit);
+    let (at, middle) = (c.placed(unit), c.centre());
+    assert!(
+        (at.0 - middle.0).abs() <= 1 && (at.1 - middle.1).abs() <= 1,
+        "{at:?} against {middle:?}"
+    );
+}
+
+#[test]
+fn a_pinch_on_absurd_positions_and_maps_never_panics() {
+    let tiny = map(1, 1, 0);
+    let empty = map(0, 0, 0);
+    let extremes = [i32::MIN, -1, 0, i32::MAX];
+    for m in [&tiny, &empty] {
+        for scroll in [(i32::MIN, i32::MAX), (i32::MAX, i32::MIN), (0, 0)] {
+            for zoom in [i32::MIN, -9, -2, 0, 2, 9, i32::MAX] {
+                for size in [(0, 0), (-1, 5), (800, 600)] {
+                    let mut c = camera(zoom, 1, scroll, 1, size);
+                    for n in [5_001, 19_999, 10_001, 5_000, 20_000, 7_000] {
+                        for x in extremes {
+                            c.rescale(m, (x, x), scale(n));
+                            c.pan_by(m, x, x);
+                            c.row((x, x));
+                            c.view_point((x, x));
+                            c.tile_under(m, (x, x));
+                        }
+                        c.need();
+                        c.seen();
+                        c.centre();
+                        c.view();
+                    }
+                    c.set_inside(m, true);
+                    c.rotate(m, None, true);
+                }
+            }
+        }
+    }
 }
