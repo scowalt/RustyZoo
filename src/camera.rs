@@ -498,30 +498,22 @@ impl Camera {
         self.keep_inside(map);
     }
 
-    /// A scroll by (0, 0) does nothing, not even the range check (6.1).
+    /// A scroll by `(dx, dy)` pixels of the window, each a step of the drawing under a lens. One by
+    /// (0, 0) does nothing, not even the range check (6.1).
     pub(crate) fn scroll_by(&mut self, map: &Zoo, dx: i32, dy: i32) {
         if (dx, dy) == (0, 0) {
             return;
         }
-        self.scroll = (
-            self.scroll.0.wrapping_add(dx),
-            self.scroll.1.wrapping_add(dy),
-        );
-        self.check_range(map);
-    }
-
-    /// A finger drag by `(dx, dy)` pixels of the window: the ground under it goes with it. As
-    /// [`Camera::scroll_by`], but under a lens a pixel of the window is a step of the drawing.
-    pub(crate) fn pan_by(&mut self, map: &Zoo, dx: i32, dy: i32) {
-        if self.lens.is_none() {
-            return self.scroll_by(map, dx, dy);
+        if let Some(lens) = self.lens {
+            let step = lens.scale.step();
+            let (x, y) = self.corner();
+            self.set_corner((x + i64::from(dx) * step, y + i64::from(dy) * step));
+        } else {
+            self.scroll = (
+                self.scroll.0.wrapping_add(dx),
+                self.scroll.1.wrapping_add(dy),
+            );
         }
-        if (dx, dy) == (0, 0) {
-            return;
-        }
-        let step = self.step();
-        let (x, y) = self.corner();
-        self.set_corner((x + i64::from(dx) * step, y + i64::from(dy) * step));
         self.check_range(map);
     }
 

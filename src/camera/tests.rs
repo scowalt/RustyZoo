@@ -756,7 +756,7 @@ fn the_ground_under_the_fingers_stays_under_them() {
         }
         if roll(3) == 0 {
             let (dx, dy) = (roll(61) as i32 - 30, roll(61) as i32 - 30);
-            c.pan_by(&beach, dx, dy);
+            c.scroll_by(&beach, dx, dy);
             continue;
         }
         let to = match roll(8) {
@@ -784,10 +784,27 @@ fn a_finger_drag_under_a_lens_moves_the_ground_with_it() {
     let mut c = over_the_middle(&beach, (800, 600));
     c.rescale(&beach, (400, 300), scale(8_000));
     let before = c.view_point((100, 100));
-    c.pan_by(&beach, -40, 24);
+    c.scroll_by(&beach, -40, 24);
     // 40 and 24 pixels of the window are 50 and 30 of the drawing.
     let moved = c.view_point((100, 100));
     assert_eq!((moved.0 - before.0, moved.1 - before.1), (-50, 30));
+}
+
+#[test]
+fn a_scroll_key_moves_the_ground_by_the_same_pixels_of_the_window_at_every_size() {
+    let beach = map(150, 150, 0);
+    let (kx, ky) = Settings::default().key;
+    for to in [5_000, 5_001, 8_000, 10_000, 10_001, 15_000, 19_999, 20_000] {
+        let mut c = over_the_middle(&beach, (800, 600));
+        c.rescale(&beach, (400, 300), scale(to));
+        let ahead = c.view_point((400 + kx, 300 - ky));
+        c.key_scroll(&beach, (1, -1));
+        let now = c.view_point((400, 300));
+        assert!(
+            (now.0 - ahead.0).abs() <= 2 && (now.1 - ahead.1).abs() <= 2,
+            "{to}: {ahead:?} came to {now:?}"
+        );
+    }
 }
 
 #[test]
@@ -855,7 +872,7 @@ fn a_pinch_stops_at_the_limits_of_the_map_as_a_level_does() {
             c.rescale(&beach, (0, 0), scale(9_999));
         }
         for _ in 0..200 {
-            c.pan_by(&beach, -300, -300);
+            c.scroll_by(&beach, -300, -300);
         }
         let margin = 128 * scale(to).step() / ONE;
         let (wx, wy, _) = c.centre_point(&beach);
@@ -869,7 +886,7 @@ fn a_pinch_stops_at_the_limits_of_the_map_as_a_level_does() {
         c.rescale(&beach, (0, 0), scale(to));
         for dir in [(300, 0), (-300, -300), (0, 300), (-300, 300)] {
             for _ in 0..200 {
-                c.pan_by(&beach, dir.0, dir.1);
+                c.scroll_by(&beach, dir.0, dir.1);
                 let (map, window) = box_and_window(&beach, &c);
                 let slack = 2 * ONE;
                 assert!(
@@ -995,7 +1012,7 @@ fn a_pinch_on_absurd_positions_and_maps_never_panics() {
                     for n in [5_001, 19_999, 10_001, 5_000, 20_000, 7_000] {
                         for x in extremes {
                             c.rescale(m, (x, x), scale(n));
-                            c.pan_by(m, x, x);
+                            c.scroll_by(m, x, x);
                             c.row((x, x));
                             c.view_point((x, x));
                             c.tile_under(m, (x, x));

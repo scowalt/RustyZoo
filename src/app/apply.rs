@@ -58,7 +58,7 @@ impl App<'_> {
             }
             // The fingers are on the map itself: the keyboard focus is nothing to them.
             (Command::Pan(x, y), Some(game)) if shown && !modal && !following => {
-                game.camera.pan_by(&game.world.zoo, x, y);
+                game.camera.scroll_by(&game.world.zoo, x, y);
             }
             (Command::Scale(x, y, to), Some(_)) if shown && !modal => {
                 self.rescale((x, y), Scale::new(to));
