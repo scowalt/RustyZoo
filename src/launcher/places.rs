@@ -18,6 +18,8 @@ pub(super) struct Shown {
     icloud: bool,
     /// The "Game Center" box is there: an Apple store build.
     game_center: bool,
+    /// The files of a folder picked are being copied: nothing that picks another is there.
+    copying: bool,
     /// Opened from the game: Cancel and the trial buttons are there, whatever the platform and
     /// the folder.
     back: bool,
@@ -40,6 +42,7 @@ impl Shown {
             quit: !cfg!(target_os = "ios"),
             icloud: false,
             game_center: false,
+            copying: false,
             back: false,
         }
     }
@@ -62,6 +65,11 @@ impl Shown {
         }
     }
 
+    /// The page while the files of a folder picked are being copied or not.
+    pub(super) fn with_copying(self, copying: bool) -> Self {
+        Self { copying, ..self }
+    }
+
     /// The page as an iOS app shows it.
     #[cfg(test)]
     pub(super) fn on_ios(self) -> Self {
@@ -82,11 +90,12 @@ impl Shown {
         match hit {
             Hit::Answer(slot, _) => slot < self.len(),
             Hit::Privacy => !self.is_empty(),
-            Hit::Trial(_) => (self.trials || self.back) && extra != 0,
+            Hit::Browse => !self.copying,
+            Hit::Trial(_) => !self.copying && (self.trials || self.back) && extra != 0,
             Hit::Updates => self.updates,
             Hit::Report => self.report,
             Hit::Quit => self.quit || self.back,
-            Hit::Icloud => self.icloud && !self.trials,
+            Hit::Icloud => self.icloud && !self.trials && !self.copying,
             Hit::GameCenter => self.game_center,
             _ => true,
         }
