@@ -94,10 +94,17 @@ pub struct State {
     pub interface: bool,
     /// The mouse messages of the left button, the right button's release, the pointer and the wheel, in order.
     pub mouse: Vec<Raw>,
+    /// The pointer is not a mouse's: a finger has landed since a real mouse moved or clicked (or,
+    /// in the browser, none has yet). The mouse that SDL makes of a finger stays where the finger
+    /// was, so the view does not scroll under it at the edge of the screen.
+    pub no_mouse: bool,
     /// Accumulated touch pan delta in window points for the current turn.
     pub pan: (f32, f32),
     /// Sub-pixel game-pixel remainder carried across turns while panning or coasting.
     pub pan_carry: (f32, f32),
+    /// The last scale the fingers asked for in the current turn, and the window point that keeps
+    /// its ground. A scale is absolute, so the last one is all that counts.
+    pub scale: Option<((f32, f32), f32)>,
     /// A script drives the run: the real mouse is ignored, as a headless run has none (its
     /// moves and clicks would land between the script's `mouse` and `down`).
     pub scripted: bool,
@@ -239,6 +246,17 @@ impl State {
             commands.push(Command::Shift(on));
         }
         self.keyboard_hidden |= keyboard_hidden(&event);
+        match event {
+            Event::FingerDown { window_id: 1.., .. } => self.no_mouse = true,
+            Event::MouseMotion { .. }
+            | Event::MouseButtonDown { .. }
+            | Event::MouseButtonUp { .. }
+                if !from_touch(&event) =>
+            {
+                self.no_mouse = false;
+            }
+            _ => {}
+        }
         self.toggle |= input::alt_enter(&event);
         self.alternate ^= input::ctrl_c(&event);
         if self.interface {
@@ -349,7 +367,7 @@ impl State {
                 Gesture::Release(x, y) => self.mouse.push(Raw::Up(x, y)),
                 Gesture::Right(x, y) => self.mouse.push(Raw::Right(x, y)),
                 Gesture::Double(x, y) => self.mouse.push(Raw::Double(x, y)),
-                Gesture::Zoom(zoom_in) => commands.push(Command::Zoom(zoom_in)),
+                Gesture::Scale { at, to } => self.scale = Some((at, to)),
                 Gesture::Rotate(clockwise) => commands.push(Command::Rotate(clockwise)),
                 Gesture::Pan(dx, dy) => {
                     self.pan.0 += dx;
@@ -392,6 +410,21 @@ impl State {
         if !self.touch.busy() && !self.touch.coasting() {
             self.pan_carry = (0.0, 0.0);
         }
+    }
+
+    /// Turns the last scale of this turn into a `Command::Scale` about the pixel of the game that
+    /// `place` finds under its window point. Call it after [`State::pan_command`]: the map moves
+    /// with the fingers first. A scripted run drops it.
+    pub fn scale_command<E>(
+        &mut self,
+        place: impl FnOnce((f32, f32)) -> Result<(i32, i32), E>,
+        commands: &mut Vec<Command>,
+    ) -> Result<(), E> {
+        if let Some((at, to)) = self.scale.take().filter(|_| !self.scripted) {
+            let (x, y) = place(at)?;
+            commands.push(Command::Scale(x, y, (to * 10_000.0).round() as u32));
+        }
+        Ok(())
     }
 
     /// Turns the mouse messages noted so far into commands. `place` gives the pixel of the game

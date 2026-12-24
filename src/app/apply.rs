@@ -2,6 +2,7 @@
 
 use super::main_buttons::{ROTATE_CCW, ROTATE_CW, ZOOM_IN, ZOOM_OUT};
 use super::*;
+use crate::zoom::Scale;
 
 impl App<'_> {
     pub(super) fn apply(&mut self, command: Command) {
@@ -55,8 +56,12 @@ impl App<'_> {
             (Command::Scroll(x, y), Some(game)) if keys && !following => {
                 game.camera.key_scroll(&game.world.zoo, (x, y));
             }
-            (Command::Pan(x, y), Some(game)) if keys && !following => {
+            // The fingers are on the map itself: the keyboard focus is nothing to them.
+            (Command::Pan(x, y), Some(game)) if shown && !modal && !following => {
                 game.camera.scroll_by(&game.world.zoo, x, y);
+            }
+            (Command::Scale(x, y, to), Some(_)) if shown && !modal => {
+                self.rescale((x, y), Scale::new(to));
             }
             (Command::Rotate(cw), Some(_)) if keys => {
                 self.hotkey(if cw { ROTATE_CW } else { ROTATE_CCW })
@@ -315,6 +320,9 @@ impl App<'_> {
             Ok(staged) => {
                 game.staged = staged;
                 game.extra = extra;
+                if let Some(painted) = &mut self.painted {
+                    painted.turned = true;
+                }
             }
             Err(_) => game.camera = before,
         }

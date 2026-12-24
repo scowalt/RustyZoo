@@ -98,6 +98,11 @@ impl Interface {
         true
     }
 
+    /// Whether the scenario holds the element `id` locked (see [`Interface::lock`]).
+    pub(crate) fn locked(&self, id: i32) -> bool {
+        (self.tree.find(id)).is_some_and(|i| self.tree.elements[i].state & LOCKED != 0)
+    }
+
     /// Clears the lock and the disabled bit of the element `id`; with `only_locked` an element
     /// that is not locked is left as it is. Whether it changed.
     pub(crate) fn unlock(&mut self, id: i32, only_locked: bool) -> bool {

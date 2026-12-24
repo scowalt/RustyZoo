@@ -83,7 +83,7 @@ pub enum Mouse {
 
 /// What the player does (input 4). The text form is the script format of a headless run:
 /// `scroll DX DY`, `pan DX DY`, `pointer X Y`, `pointer none`, `rotate cw`, `rotate ccw`, `zoom in`,
-/// `zoom out`, `grid` (toggle the tile grid), `devmode` (Ctrl+D), `shift on` and `shift off` (a Shift key goes down or up), `fullscreen on`, `fullscreen off`, `pause`, `space`, `quit` (end the run), `close` (the
+/// `zoom out`, `scale X Y N` (a pinch), `grid` (toggle the tile grid), `devmode` (Ctrl+D), `shift on` and `shift off` (a Shift key goes down or up), `fullscreen on`, `fullscreen off`, `pause`, `space`, `quit` (end the run), `close` (the
 /// window is closed) for the map view, `skip` (any key
 /// or button press, which stops an intro movie), and for the
 /// interface `mouse X Y`, `down`, `up`, `double` (the second press of a double click), `right` (the right button went up), `wheel N`, `key NAME [ctrl] [shift]` (NAME: enter, escape, f1,
@@ -112,6 +112,9 @@ pub enum Command {
     Rotate(bool),
     /// Zoom in or out.
     Zoom(bool),
+    /// Two fingers ask for the map at this scale, in ten-thousandths of normal zoom (5000 is zoomed
+    /// out, 20000 zoomed in), the ground under the window point staying under it.
+    Scale(i32, i32, u32),
     /// Ctrl+G: switch the tile grid on or off.
     Grid,
     /// Ctrl+D: switch the developer mode on or off, if the ini allows it (main loop 5.2).
@@ -187,6 +190,7 @@ impl fmt::Display for Command {
             Command::Pointer(None) => f.write_str("pointer none"),
             Command::Rotate(cw) => write!(f, "rotate {}", if cw { "cw" } else { "ccw" }),
             Command::Zoom(zoom_in) => write!(f, "zoom {}", if zoom_in { "in" } else { "out" }),
+            Command::Scale(x, y, to) => write!(f, "scale {x} {y} {to}"),
             Command::Grid => f.write_str("grid"),
             Command::DevMode => f.write_str("devmode"),
             Command::Fullscreen(on) => write!(f, "fullscreen {}", if on { "on" } else { "off" }),
@@ -281,6 +285,10 @@ impl FromStr for Command {
             ["rotate", "ccw"] => Command::Rotate(false),
             ["zoom", "in"] => Command::Zoom(true),
             ["zoom", "out"] => Command::Zoom(false),
+            ["scale", x, y, to] => {
+                let to = to.parse().map_err(|_| format!("not a scale: {to:?}"))?;
+                Command::Scale(number(x)?, number(y)?, to)
+            }
             ["grid"] => Command::Grid,
             ["devmode"] => Command::DevMode,
             ["fullscreen", "on"] => Command::Fullscreen(true),

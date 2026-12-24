@@ -370,18 +370,26 @@ fn run_script(
 }
 
 /// The edge scroll reads the cursor at its pass, not from motion events: a window that is not
-/// active gets none, one that gets the focus back under the pointer does. The game is told when
-/// the pointer moved from `pointer`.
+/// active gets none, one that gets the focus back under the pointer does. Without a `mouse` the
+/// pointer rests in the middle, where nothing scrolls: with none the game would take its window for
+/// an inactive one and keep what the mouse pointed at last highlighted. The game is told when the
+/// pointer moved from `pointer`.
 fn follow_pointer(
     screen: &Screen,
     pump: &EventPump,
-    pointer: &mut Option<(i32, i32)>,
+    (pointer, mouse): (&mut Option<(i32, i32)>, bool),
     commands: &mut Vec<Command>,
 ) -> Result<(), CliError> {
-    let at = (screen.canvas.window().has_input_focus() && screen.canvas.window().has_mouse_focus())
-        .then(|| pump.mouse_state())
-        .map(|m| screen.pointer((m.x(), m.y())))
-        .transpose()?;
+    let window = screen.canvas.window();
+    let (w, h) = screen.size;
+    let at = match (window.has_input_focus(), mouse) {
+        (true, false) => Some((w as i32 / 2, h as i32 / 2)),
+        (true, true) if window.has_mouse_focus() => {
+            let m = pump.mouse_state();
+            Some(screen.pointer((m.x(), m.y()))?)
+        }
+        _ => None,
+    };
     if at != *pointer {
         *pointer = at;
         commands.push(Command::Pointer(at));
@@ -555,6 +563,7 @@ fn drop_start_input(pump: &mut EventPump, state: &mut State, commands: &mut Vec<
     state.mouse.clear();
     state.pan = (0.0, 0.0);
     state.pan_carry = (0.0, 0.0);
+    state.scale = None;
     commands.retain(|c| matches!(c, Command::Quit | Command::Close | Command::Fullscreen(_)));
 }
 

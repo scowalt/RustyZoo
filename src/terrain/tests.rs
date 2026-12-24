@@ -578,7 +578,7 @@ fn a_stroke_paints_along_the_pointer_and_only_where_the_brush_moved() {
         &habits,
         (5, 0),
         &tiles,
-        Zoom::Normal,
+        Zoom::Normal.rows(),
         &mut lines,
     );
     assert!(lines.is_empty());
@@ -588,7 +588,7 @@ fn a_stroke_paints_along_the_pointer_and_only_where_the_brush_moved() {
         &habits,
         (45, 0),
         &tiles,
-        Zoom::Normal,
+        Zoom::Normal.rows(),
         &mut lines,
     );
     assert_eq!(tool.cost(&world), 30.0 * 12.0, "a strip of 6 by 2 tiles");
@@ -602,7 +602,7 @@ fn a_stroke_paints_along_the_pointer_and_only_where_the_brush_moved() {
         &habits,
         (65, 0),
         &tiles,
-        Zoom::Normal,
+        Zoom::Normal.rows(),
         &mut lines,
     );
     assert_eq!(terrain_of(&world, 6, 0), GRASS);
@@ -724,7 +724,14 @@ fn drag(tool: &mut Tool, world: &mut World, (tx, ty): Cell, up: i32, zoom: Zoom)
     let mut lines = Vec::new();
     let tiles = move |_: &World, _| Some((tx, ty));
     tool.press(world, &habits, (100, 100), Some((tx, ty)), &mut lines);
-    tool.moved(world, &habits, (100, 100 - up), &tiles, zoom, &mut lines);
+    tool.moved(
+        world,
+        &habits,
+        (100, 100 - up),
+        &tiles,
+        zoom.rows(),
+        &mut lines,
+    );
     tool.release();
     lines
 }
@@ -1014,7 +1021,7 @@ fn the_brush_follows_the_pointer_by_the_rules_of_each_mode() {
             &habits,
             (25 + dx, 100 + dy),
             &tiles,
-            Zoom::Normal,
+            Zoom::Normal.rows(),
             &mut lines,
         );
         tool.tiles(&world)
@@ -1054,7 +1061,7 @@ fn the_level_modes_bring_the_brush_to_the_height_of_the_first_tile() {
         &habits,
         (0, 1),
         &tiles,
-        Zoom::Normal,
+        Zoom::Normal.rows(),
         &mut lines,
     );
     assert!(lines.is_empty());
@@ -1068,7 +1075,7 @@ fn the_level_modes_bring_the_brush_to_the_height_of_the_first_tile() {
         &habits,
         (0, 1),
         &tiles,
-        Zoom::Normal,
+        Zoom::Normal.rows(),
         &mut lines,
     );
     assert_eq!(point(&world, 6, 6), 2);
@@ -1234,7 +1241,7 @@ fn absurd_pointers_and_elevations_change_nothing_and_never_panic() {
             );
             for at in [(i32::MIN, i32::MAX), (0, 0), (i32::MAX, i32::MAX), (-1, -1)] {
                 for zoom in [Zoom::Out, Zoom::Normal, Zoom::In] {
-                    tool.moved(&mut world, &habits, at, &tiles, zoom, &mut lines);
+                    tool.moved(&mut world, &habits, at, &tiles, zoom.rows(), &mut lines);
                 }
             }
             tool.release();

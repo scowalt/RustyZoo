@@ -13,7 +13,6 @@ use crate::timing::ini_value;
 use crate::vfs::Vfs;
 use crate::world::World;
 use crate::zoo::{Entity, Tile};
-use crate::zoom::Zoom;
 use shape::Request;
 
 pub mod shape;
@@ -603,17 +602,17 @@ impl Tool {
     }
 
     /// The pointer moved to the window point `at`, over the map; `tiles` gives the tile under a
-    /// window point, `zoom` the view's. Button up, the brush follows; held, painting paints along
-    /// the way: when the pointer moved more than 16 pixels it is cut into 10 points, the new
-    /// position first; shaping, the brush follows by the rules of its mode and the vertical drag
-    /// makes steps.
+    /// window point, `rows` the rows of the window under one elevation step. Button up, the brush
+    /// follows; held, painting paints along the way: when the pointer moved more than 16 pixels it
+    /// is cut into 10 points, the new position first; shaping, the brush follows by the rules of
+    /// its mode and the vertical drag makes steps.
     pub(crate) fn moved(
         &mut self,
         world: &mut World,
         habits: Habits,
         at: (i32, i32),
         tiles: Under,
-        zoom: Zoom,
+        rows: i64,
         lines: &mut Vec<String>,
     ) {
         if !self.pressed {
@@ -622,7 +621,7 @@ impl Tool {
         }
         let last = self.last.replace(at).unwrap_or(at);
         if self.mode == Some(Mode::Modify) {
-            return self.drag(world, habits, at, tiles, zoom, lines);
+            return self.drag(world, habits, at, tiles, rows, lines);
         }
         let far = (at.0 - last.0).abs() > 16 || (at.1 - last.1).abs() > 16;
         let points: Vec<(i32, i32)> = match far {
@@ -651,7 +650,7 @@ impl Tool {
         habits: Habits,
         at: (i32, i32),
         tiles: Under,
-        zoom: Zoom,
+        rows: i64,
         lines: &mut Vec<String>,
     ) {
         let gap = |a: i32, b: i32| i64::from(a) - i64::from(b);
@@ -682,19 +681,14 @@ impl Tool {
         else {
             return;
         };
-        let unit: i64 = match zoom {
-            Zoom::Out => 8,
-            Zoom::Normal => 16,
-            Zoom::In => 32,
-        };
         let limit = i64::from(shape::LIMIT);
         let up = gap(self.reference.1, at.1);
         let (d, request, room) = match up {
-            up if up >= unit && e < limit => (up, Request::Raise, limit - e),
-            up if -up >= unit && e > -limit => (-up, Request::Lower, e + limit),
+            up if up >= rows && e < limit => (up, Request::Raise, limit - e),
+            up if -up >= rows && e > -limit => (-up, Request::Lower, e + limit),
             _ => return,
         };
-        let steps = (d / unit + i64::from(d % unit > unit / 2))
+        let steps = (d / rows + i64::from(d % rows > rows / 2))
             .min(room)
             .min(2 * limit);
         self.reference.1 = at.1;

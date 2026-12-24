@@ -16,6 +16,7 @@ mod object;
 pub mod order;
 mod pick;
 mod placed;
+pub(crate) mod resample;
 mod shape;
 mod stage;
 pub(crate) use object::{fence_name, rest_name};
