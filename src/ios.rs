@@ -2,18 +2,23 @@
 //! the pick of the game folder, whose files are copied once into the app's own storage.
 
 use std::ffi::{CStr, CString, c_char, c_int};
+use std::ops::ControlFlow;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use rustyzoo::install::{self, Progress};
 use rustyzoo::userdir;
 use sdl3::sys::main::SDL_RunApp;
 
-use crate::launcher::pick::{Slot, Told};
+use crate::launcher::pick::{Slot, Told, tell};
 
 /// Where the launcher waits for the folder.
 static WAITING: Mutex<Option<Slot>> = Mutex::new(None);
+
+/// Held by the copy that runs: they all write to one folder. One that was stopped ends with the
+/// file it is at, and the next waits for that.
+static COPY: Mutex<()> = Mutex::new(());
 
 unsafe extern "C" {
     /// `ios/picker.m`: shows the picker, which ends in [`rustyzoo_ios_picked`].
@@ -97,26 +102,22 @@ pub extern "C" fn rustyzoo_ios_picked(path: *const c_char) {
             unsafe { CStr::from_ptr(path) }.to_bytes(),
         ))
     });
-    let tell = move |told| {
-        if let Ok(mut slot) = slot.lock() {
-            *slot = Some(told);
-        }
-    };
     // The copy takes a while: the main thread goes on serving the window, which shows how far it is.
     std::thread::spawn(move || {
-        let copying = |progress| tell(Told::Copying(progress));
+        let copying = |progress| tell(&slot, Told::Copying(progress));
         let imported = from.map(|from| {
             // Listing a folder that is not on the device yet takes a while too.
-            copying(Progress::default());
+            let _ = copying(Progress::default());
+            let _one = COPY.lock().unwrap_or_else(PoisonError::into_inner);
             import(&from, copying)
         });
-        tell(Told::Answer(imported.transpose()));
+        let _ = tell(&slot, Told::Answer(imported.transpose()));
     });
 }
 
-/// Copies the files of the game folder `from` into the user folder, telling how far it is; the
-/// copy's path, or why not (also a warning, and the launcher shows it).
-fn import(from: &Path, tell: impl FnMut(Progress)) -> Result<PathBuf, String> {
+/// Copies the files of the game folder `from` into the user folder, telling how far it is until it
+/// is stopped; the copy's path, or why not (also a warning, and the launcher shows it).
+fn import(from: &Path, tell: impl FnMut(Progress) -> ControlFlow<()>) -> Result<PathBuf, String> {
     let to = userdir::dir()
         .ok_or("the system gives no user folder")?
         .join(install::IMPORTED);

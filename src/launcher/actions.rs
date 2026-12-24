@@ -13,7 +13,7 @@ use super::layout;
 use super::layout::Layout;
 use super::pick::Slot;
 #[cfg(not(target_os = "ios"))]
-use super::pick::Told;
+use super::pick::{Told, tell};
 use super::{SCALE, State, W};
 
 /// Set by a game that ended to show the settings: the launcher opens again (see [`start`]).
@@ -147,9 +147,8 @@ pub(super) fn browse(from: Option<&Path>, window: &Window, slot: Slot) {
                     None
                 }
             };
-            if let Ok(mut slot) = slot.lock() {
-                *slot = Some(Told::Answer(Ok(folder)));
-            }
+            // A launcher closed meanwhile wants no folder.
+            let _ = tell(&slot, Told::Answer(Ok(folder)));
         }),
     );
 }

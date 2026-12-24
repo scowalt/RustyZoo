@@ -3,8 +3,9 @@
 //! moment to minutes (they may still have to come from iCloud): the folder field fills as a bar
 //! meanwhile, and nothing that would use the folder can be clicked.
 
+use std::ops::ControlFlow;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use rustyzoo::Framebuffer;
@@ -25,8 +26,23 @@ pub(crate) enum Told {
     Answer(Result<Option<PathBuf>, String>),
 }
 
-/// Where a picker leaves the last thing it says.
-pub(crate) type Slot = Arc<Mutex<Option<Told>>>;
+/// Where a launcher finds the last thing its picker said.
+pub(super) type Inbox = Arc<Mutex<Option<Told>>>;
+
+/// The inbox of the launcher that opened a picker, as long as that launcher is there.
+pub(crate) type Slot = Weak<Mutex<Option<Told>>>;
+
+/// Says `told` to the launcher of `slot`; breaks once it is closed (Cancel, when it was opened from
+/// the game), which ends a copy: nobody waits for it, and the game may be running again.
+pub(crate) fn tell(slot: &Slot, told: Told) -> ControlFlow<()> {
+    let Some(inbox) = slot.upgrade() else {
+        return ControlFlow::Break(());
+    };
+    if let Ok(mut inbox) = inbox.lock() {
+        *inbox = Some(told);
+    }
+    ControlFlow::Continue(())
+}
 
 /// Where the pick of a folder is.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

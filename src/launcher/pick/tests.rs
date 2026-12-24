@@ -37,6 +37,18 @@ fn a_copy_is_shown_until_its_answer() {
 }
 
 #[test]
+fn a_picker_is_heard_until_its_launcher_closes() {
+    let inbox = Inbox::default();
+    let slot = Arc::downgrade(&inbox);
+    assert!(tell(&slot, Told::Copying(at(1, 2))).is_continue());
+    assert!(tell(&slot, Told::Answer(Ok(None))).is_continue());
+    let last = inbox.lock().unwrap().take();
+    assert!(matches!(last, Some(Told::Answer(Ok(None)))), "{last:?}");
+    drop(inbox);
+    assert!(tell(&slot, Told::Copying(at(2, 2))).is_break());
+}
+
+#[test]
 fn nothing_that_uses_the_folder_can_be_clicked_during_the_copy() {
     for found in [false, true] {
         let mut state = browsing(found);

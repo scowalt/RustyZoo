@@ -532,7 +532,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     let mut pump = sdl.event_pump()?;
     let mut pads = watch_pads(&sdl);
     let (mut fonts, mut picture) = (Fonts::new(), Framebuffer::new(1, 1));
-    let picked = pick::Slot::default();
+    let picked = pick::Inbox::default();
     let mut field = None;
     let installed: Arc<Mutex<Option<Result<(), update::Failed>>>> = Arc::new(Mutex::new(None));
     loop {
@@ -659,7 +659,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                     browse(
                         state.folder.as_deref(),
                         canvas.window(),
-                        Arc::clone(&picked),
+                        Arc::downgrade(&picked),
                     );
                 }
                 Some(Hit::Answer(question, yes)) => state.answers[question] = Some(yes),

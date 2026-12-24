@@ -5,6 +5,7 @@
 //! tries only the remembered folder.
 
 use std::ffi::OsString;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use crate::bookmark;
@@ -119,8 +120,13 @@ pub struct Progress {
 /// made again (the files are written beside it and put in place at the end): what the iOS build
 /// does with the folder the player picks, so that the game never depends on the access the
 /// picker gave. `from` may also be the folder above the install ([`game_root`]). `tell` hears how
-/// far it is, once the files are counted and after each file. Gives the number of bytes copied.
-pub fn import(from: &Path, to: &Path, tell: impl FnMut(Progress)) -> Result<u64, String> {
+/// far it is, once the files are counted and after each file, and may stop it there: `to` is then
+/// left as it was. Gives the number of bytes copied.
+pub fn import(
+    from: &Path,
+    to: &Path,
+    tell: impl FnMut(Progress) -> ControlFlow<()>,
+) -> Result<u64, String> {
     let root = game_root(from).ok_or("the folder holds no zoo.ini or zoodemo.ini")?;
     let part = to.with_extension("part");
     let done = std::fs::remove_dir_all(&part)
@@ -142,21 +148,29 @@ pub fn import(from: &Path, to: &Path, tell: impl FnMut(Progress)) -> Result<u64,
     done
 }
 
-fn copy_needed(root: &Path, to: &Path, mut tell: impl FnMut(Progress)) -> Result<u64, String> {
+fn copy_needed(
+    root: &Path,
+    to: &Path,
+    mut tell: impl FnMut(Progress) -> ControlFlow<()>,
+) -> Result<u64, String> {
     std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
     let files = list_needed(root)?;
+    let mut tell = |progress| match tell(progress) {
+        ControlFlow::Continue(()) => Ok(()),
+        ControlFlow::Break(()) => Err("the copy was stopped"),
+    };
     let mut progress = Progress {
         done: 0,
         total: files.iter().map(|(_, _, size)| size).sum(),
     };
-    tell(progress);
+    tell(progress)?;
     for (file, relative, _) in files {
         let target = to.join(&relative);
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         progress.done += std::fs::copy(file, &target).map_err(|e| format!("{relative}: {e}"))?;
-        tell(progress);
+        tell(progress)?;
     }
     Ok(progress.done)
 }
@@ -362,6 +376,11 @@ mod tests {
     use super::*;
     use crate::fixtures::TempDir;
 
+    /// What an import that nobody stops is told.
+    fn to_the_end(_: Progress) -> ControlFlow<()> {
+        ControlFlow::Continue(())
+    }
+
     fn install(tree: &TempDir, relative: &str) -> PathBuf {
         tree.write(&format!("{relative}/zoo.ini"), b"[resource]\npath=.\n");
         tree.0.join(relative)
@@ -437,7 +456,11 @@ mod tests {
         // The player may pick the folder above the install.
         let to = tree.0.join("out/Game");
         let mut told = Vec::new();
-        let bytes = import(&tree.0.join("Zoo Tycoon"), &to, |p| told.push(p)).unwrap();
+        let bytes = import(&tree.0.join("Zoo Tycoon"), &to, |p| {
+            told.push(p);
+            ControlFlow::Continue(())
+        })
+        .unwrap();
         // Told once the files are counted, then after each of the four, up to the whole.
         assert_eq!((told.len(), told[0].done), (1 + 4, 0));
         assert!(told.iter().all(|p| p.total == 3 + 3 + 3 + 18));
@@ -471,10 +494,10 @@ mod tests {
         assert!(usable(&to));
         // Again over the copy: the old files go, the new ones come.
         std::fs::remove_file(tree.0.join("Zoo Tycoon/Animals/Lion/lion.ztd")).unwrap();
-        assert!(import(&tree.0.join("Zoo Tycoon"), &to, |_| {}).is_ok());
+        assert!(import(&tree.0.join("Zoo Tycoon"), &to, to_the_end).is_ok());
         assert!(!to.join("Animals").exists());
         // Picked one level up: found below.
-        assert!(import(&tree.0, &tree.0.join("again"), |_| {}).is_ok());
+        assert!(import(&tree.0, &tree.0.join("again"), to_the_end).is_ok());
         assert!(tree.0.join("again/zoo.ini").is_file());
     }
 
@@ -483,7 +506,7 @@ mod tests {
         let tree = TempDir::new("install-import-fail");
         tree.write("empty/readme.txt", b"x");
         let to = tree.0.join("Game");
-        let import = |from: &Path, to: &Path| import(from, to, |_| {});
+        let import = |from: &Path, to: &Path| import(from, to, to_the_end);
         assert!(import(&tree.0.join("empty"), &to).is_err());
         assert!(import(&tree.0.join("missing"), &to).is_err());
         assert!(import(Path::new(""), &to).is_err());
@@ -492,6 +515,34 @@ mod tests {
         tree.write("Game/zoo.ini", b"old");
         assert!(import(&tree.0.join("empty"), &to).is_err());
         assert_eq!(std::fs::read(to.join("zoo.ini")).unwrap(), b"old");
+    }
+
+    #[test]
+    fn an_import_that_is_stopped_leaves_the_old_copy_and_nothing_else() {
+        let tree = TempDir::new("install-import-stop");
+        for name in ["g/zoo.ini", "g/a.ztd", "g/b.ztd"] {
+            tree.write(name, b"new");
+        }
+        tree.write("Game/zoo.ini", b"old");
+        let (from, to) = (tree.0.join("g"), tree.0.join("Game"));
+        // Once the files are counted, after the first of them, and after the last.
+        for files in [0, 1, 3] {
+            let mut told = 0;
+            let stopped = import(&from, &to, |progress| {
+                told += 1;
+                if progress.done == 3 * files {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
+            });
+            assert!(stopped.is_err());
+            assert_eq!(told, files + 1);
+            assert_eq!(std::fs::read(to.join("zoo.ini")).unwrap(), b"old");
+            assert!(!to.join("a.ztd").exists() && !tree.0.join("Game.part").exists());
+        }
+        assert!(import(&from, &to, to_the_end).is_ok());
+        assert_eq!(std::fs::read(to.join("zoo.ini")).unwrap(), b"new");
     }
 
     #[cfg(unix)]
@@ -504,7 +555,7 @@ mod tests {
         std::os::unix::fs::symlink(tree.0.join("secret/key.txt"), tree.0.join("g/key.txt"))
             .unwrap();
         let to = tree.0.join("out");
-        import(&tree.0.join("g"), &to, |_| {}).unwrap();
+        import(&tree.0.join("g"), &to, to_the_end).unwrap();
         assert!(!to.join("link").exists() && !to.join("key.txt").exists());
     }
 
