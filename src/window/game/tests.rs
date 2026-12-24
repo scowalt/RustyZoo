@@ -101,19 +101,25 @@ fn a_static_screen_is_drawn_again_once_when_the_app_becomes_active_and_never_els
 }
 
 #[test]
-fn a_pointer_that_is_no_mouses_is_told_as_none_once() {
+fn fingers_leave_the_pointer_in_the_middle_of_the_active_window_told_once() {
     let (_guard, sdl, video) = dummy();
     let screen = screen::open(&video, &Config::default(), Some((64, 48)), None)
         .ok()
         .unwrap();
     let pump = sdl.event_pump().unwrap();
-    let (mut pointer, mut commands) = (Some((0, 0)), Vec::new());
-    for _ in 0..2 {
-        follow_pointer(&screen, &pump, (&mut pointer, false), &mut commands)
-            .ok()
-            .unwrap();
+    assert!(screen.canvas.window().has_input_focus());
+    // From the corner the mouse left it in, and from none, as after a time without the focus.
+    for before in [Some((0, 0)), None] {
+        let (mut pointer, mut commands) = (before, Vec::new());
+        for _ in 0..2 {
+            follow_pointer(&screen, &pump, (&mut pointer, false), &mut commands)
+                .ok()
+                .unwrap();
+        }
+        let (w, h) = screen.size;
+        let middle = (w as i32 / 2, h as i32 / 2);
+        assert_eq!(commands, [Command::Pointer(Some(middle))], "{before:?}");
     }
-    assert_eq!(commands, [Command::Pointer(None)]);
 }
 
 /// The loop of a real, paused game: its picture comes back when the app becomes active.
