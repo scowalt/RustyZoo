@@ -14,10 +14,11 @@ const READ: [&str; 7] = [".ai", ".cfg", ".lyt", ".scn", ".uca", ".ucb", ".ucs"];
 
 /// Whether the file `name` counts: those of [`READ`] and the maps. The original keeps the player's
 /// saved games in the game folder, so a `.zoo` file elsewhere is no game file, and neither is what an
-/// import of the folder leaves out.
+/// import of the folder leaves out, or a `._NAME` file, which macOS adds on some drives.
 fn counts(name: &str) -> bool {
+    let hidden = name.rsplit('/').next().is_some_and(|n| n.starts_with("._"));
     let map = name.starts_with("maps/") && name.ends_with(".zoo");
-    needed(name) && (map || READ.iter().any(|end| name.ends_with(end)))
+    !hidden && needed(name) && (map || READ.iter().any(|end| name.ends_with(end)))
 }
 
 /// The line of a log that tells the game files of `vfs`: a hash (FNV-1a) over the name and the
@@ -126,6 +127,8 @@ mod tests {
             ("directx/setup.cfg", "x"),
             ("Saved Games/my zoo.zoo", "x"),
             ("My saves/my zoo.zoo", "x"),
+            ("maps/._med_kids.zoo", "x"),
+            ("animals/._lion.ai", "x"),
         ];
         assert_eq!(Folder::new("files-more", &more).line(), plain);
     }
