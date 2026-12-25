@@ -7,12 +7,14 @@ use rustyzoo::vfs::Vfs;
 /// also by the versions before this line.
 const LINE: &str = "startup files ";
 
-/// The text files with rules and layouts. The settings (`.ini`) differ from player to player and stay
+/// The files with rules, layouts and maps. The settings (`.ini`) differ from player to player and stay
 /// out, as do the pictures and their lists (`.ani`), which are slow to read.
-const READ: [&str; 7] = [".ai", ".cfg", ".lyt", ".scn", ".uca", ".ucb", ".ucs"];
+const READ: [&str; 8] = [
+    ".ai", ".cfg", ".lyt", ".scn", ".uca", ".ucb", ".ucs", ".zoo",
+];
 
 /// The line of a log that tells the game files of `vfs`: a hash (FNV-1a) over the name and the
-/// content of each text file, of the copy that the game reads.
+/// content of each of these files, of the copy that the game reads.
 pub(crate) fn line(vfs: &Vfs) -> String {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
     let mut add = |bytes: &[u8]| {
@@ -31,8 +33,18 @@ pub(crate) fn line(vfs: &Vfs) -> String {
     format!("{LINE}{hash:016x}")
 }
 
+/// Warns when `log` was made with other game files than those of `vfs`.
+pub(crate) fn check(log: &str, vfs: &Vfs) {
+    if told(log).is_some_and(|told| told != line(vfs)) {
+        eprintln!(
+            "rustyzoo: warning: the log was made with other game files (add-ons, mods or another \
+             edition): the replay can differ from it"
+        );
+    }
+}
+
 /// The [`line`] that `log` tells. A log from a version before it has none.
-pub(crate) fn told(log: &str) -> Option<&str> {
+fn told(log: &str) -> Option<&str> {
     log.lines().find(|l| l.starts_with(LINE)).map(str::trim_end)
 }
 
@@ -80,10 +92,14 @@ mod tests {
         let lion = ("updates/animals/lion.ai", "cNameID=5002");
         let changed = Folder::new("files-changed", &[INI, LION, lion]).line();
 
+        let map = ("updates/maps/med_kids.zoo", "map");
+        let mapped = Folder::new("files-map", &[INI, LION, map]).line();
+
         let log = format!("size 64x48\nprofile faithful\n{plain}\npass 0 t=0 draw -\n");
         assert_eq!(told(&log), Some(&same[..]));
         assert_ne!(told(&log), Some(&added[..]));
         assert_ne!(told(&log), Some(&changed[..]));
+        assert_ne!(told(&log), Some(&mapped[..]));
         // A log read on Windows can have its line ends changed.
         assert_eq!(told(&log.replace('\n', "\r\n")), Some(&same[..]));
     }
