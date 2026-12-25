@@ -424,11 +424,12 @@ fn sound_and_log(
     Ok(())
 }
 
-/// Opens the log of `--log`, which starts with the game size and the profile.
+/// Opens the log of `--log`, which starts with the game size, the profile and the game files.
 fn open_log(
     file: Option<&str>,
     size: (u32, u32),
     profile: rustyzoo::profile::Profile,
+    vfs: &Vfs,
 ) -> Result<Option<BufWriter<File>>, CliError> {
     let Some(file) = file else {
         return Ok(None);
@@ -437,6 +438,7 @@ fn open_log(
     let mut log = BufWriter::new(out);
     writeln!(log, "size {}x{}", size.0, size.1)?;
     writeln!(log, "profile {profile}")?;
+    writeln!(log, "{}", crate::run::gamefiles::line(vfs))?;
     Ok(Some(log))
 }
 

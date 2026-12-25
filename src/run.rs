@@ -28,6 +28,8 @@ use rustyzoo::zoo::Zoo;
 use super::boot::boot;
 use crate::cli::{CliError, Report};
 
+pub(crate) mod gamefiles;
+
 /// The most rows `--rows` makes.
 const MAX_ROWS: usize = 100_000;
 
@@ -543,10 +545,13 @@ pub fn run(
         return Err(CliError::Usage);
     }
     let read = |file: &str| std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"));
+    let mut made_with = None;
     let (logged, size, seeds, logged_profile) = match &flags.replay {
         Some(file) => {
+            let log = read(file)?;
             let (size, (passes, seeds, profile)) =
-                replay(&read(file)?).map_err(|e| format!("{file}: {e}"))?;
+                replay(&log).map_err(|e| format!("{file}: {e}"))?;
+            made_with = gamefiles::told(&log).map(str::to_string);
             (Some(passes), Some(size), seeds, Some(profile))
         }
         None => (None, flags.size, Vec::new(), None),
@@ -606,6 +611,14 @@ pub fn run(
     let mut report = Report::new();
     report.line(format_args!("size {}x{}", size.0, size.1));
     report.line(format_args!("profile {profile}"));
+    let files = gamefiles::line(vfs);
+    report.line(format_args!("{files}"));
+    if made_with.is_some_and(|told| told != files) {
+        eprintln!(
+            "rustyzoo: warning: the log was made with other game files (add-ons, mods or another \
+             edition): the replay can differ from it"
+        );
+    }
     let mut app = match loaded {
         Some((catalogue, zoo, money)) => {
             menu_catalogue = catalogue;
