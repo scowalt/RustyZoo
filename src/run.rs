@@ -28,6 +28,8 @@ use rustyzoo::zoo::Zoo;
 use super::boot::boot;
 use crate::cli::{CliError, Report};
 
+pub(crate) mod gamefiles;
+
 /// The most rows `--rows` makes.
 const MAX_ROWS: usize = 100_000;
 
@@ -348,6 +350,15 @@ fn replay(text: &str) -> Result<((u32, u32), Replay), String> {
     Ok((size, (passes, seeds, profile)))
 }
 
+/// The report of a headless run with its first lines: the game size, the profile and the game files.
+fn header(size: (u32, u32), profile: Profile, vfs: &Vfs) -> Report {
+    let mut report = Report::new();
+    report.line(format_args!("size {}x{}", size.0, size.1));
+    report.line(format_args!("profile {profile}"));
+    report.line(format_args!("{}", gamefiles::line(vfs)));
+    report
+}
+
 /// The passes of a headless run: those of a log, or one per step of the scripted clock with the
 /// commands of the script that are due.
 enum Passes {
@@ -545,8 +556,10 @@ pub fn run(
     let read = |file: &str| std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"));
     let (logged, size, seeds, logged_profile) = match &flags.replay {
         Some(file) => {
+            let log = read(file)?;
             let (size, (passes, seeds, profile)) =
-                replay(&read(file)?).map_err(|e| format!("{file}: {e}"))?;
+                replay(&log).map_err(|e| format!("{file}: {e}"))?;
+            gamefiles::check(&log, vfs);
             (Some(passes), Some(size), seeds, Some(profile))
         }
         None => (None, flags.size, Vec::new(), None),
@@ -603,9 +616,7 @@ pub fn run(
         },
     };
     let menu_catalogue;
-    let mut report = Report::new();
-    report.line(format_args!("size {}x{}", size.0, size.1));
-    report.line(format_args!("profile {profile}"));
+    let mut report = header(size, profile, vfs);
     let mut app = match loaded {
         Some((catalogue, zoo, money)) => {
             menu_catalogue = catalogue;

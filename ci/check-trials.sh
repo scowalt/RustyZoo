@@ -660,6 +660,8 @@ check base-trial same 'f=$(mktemp); g=$(mktemp); printf "1 scroll 1 0\n3 rotate 
 # A run on the wall clock (no --seed) tells the seconds that seeded its generator, and its replay uses
 # them: the animals draw, and the replay gives the same log.
 check base-trial same 'g=$(mktemp); wallclock=1 rz run maps/scn01a.zoo --headless --passes 600 --clock 67 >"$g"; grep -q "sim seed" "$g" && rz run maps/scn01a.zoo --headless --replay "$g" | cmp -s - "$g" && echo same; rm -f "$g"'
+# A replay with the game files of its log gives no warning, and one with other files a warning.
+check base-trial 0,1 'f=$(mktemp); g=$(mktemp); rz run maps/default.zoo --seed 1 --headless --passes 2 --clock 67 >"$f"; sed "s/^startup files .*/startup files 0/" "$f" >"$g"; for l in "$f" "$g"; do rz run maps/default.zoo --headless --replay "$l" 2>&1 >/dev/null | grep -c "other game files"; done | paste -sd, -; rm -f "$f" "$g"'
 
 # The dummy video driver has no pointer: a scripted pointer inside the map, away from the edge
 # bands, leaves the view where the map stores it for every pass. Prints the distinct views drawn.

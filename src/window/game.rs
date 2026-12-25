@@ -213,7 +213,7 @@ impl<'v> Game<'v> {
         if screen.start(ini) {
             commands.push(Command::Fullscreen(true));
         }
-        let log = open_log(flags.log.as_deref(), size, flags.profile)?;
+        let log = open_log(flags.log.as_deref(), size, flags.profile, vfs)?;
         // The gamepads are opened before the intro movies, which they can skip.
         let pad = open_pad(&sdl, ini, &screen, flags.profile, scripted);
         #[cfg(not(target_os = "emscripten"))]
