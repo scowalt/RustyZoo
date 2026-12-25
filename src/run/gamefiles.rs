@@ -1,17 +1,24 @@
 //! Which game files a log was made with. The simulation draws from what is installed (a new guest's
 //! favourite is one of the installed species), so a log replays the same only with the same files.
 
+use rustyzoo::install::needed;
 use rustyzoo::vfs::Vfs;
 
 /// What the line of a log starts with. A log's `startup` lines are skipped by every reader of logs,
 /// also by the versions before this line.
 const LINE: &str = "startup files ";
 
-/// The files with rules, layouts and maps. The settings (`.ini`) differ from player to player and stay
-/// out, as do the pictures and their lists (`.ani`), which are slow to read.
-const READ: [&str; 8] = [
-    ".ai", ".cfg", ".lyt", ".scn", ".uca", ".ucb", ".ucs", ".zoo",
-];
+/// The files with rules and layouts. The settings (`.ini`) differ from player to player and stay out,
+/// as do the pictures and their lists (`.ani`), which are slow to read.
+const READ: [&str; 7] = [".ai", ".cfg", ".lyt", ".scn", ".uca", ".ucb", ".ucs"];
+
+/// Whether the file `name` counts: those of [`READ`] and the maps. The original keeps the player's
+/// saved games in the game folder, so a `.zoo` file elsewhere is no game file, and neither is what an
+/// import of the folder leaves out.
+fn counts(name: &str) -> bool {
+    let map = name.starts_with("maps/") && name.ends_with(".zoo");
+    needed(name) && (map || READ.iter().any(|end| name.ends_with(end)))
+}
 
 /// The line of a log that tells the game files of `vfs`: a hash (FNV-1a) over the name and the
 /// content of each of these files, of the copy that the game reads.
@@ -25,7 +32,7 @@ pub(crate) fn line(vfs: &Vfs) -> String {
         }
     };
     for name in vfs.list(None) {
-        if READ.iter().any(|end| name.ends_with(end)) {
+        if counts(&name) {
             add(name.as_bytes());
             add(&vfs.read(&name).unwrap_or_default());
         }
@@ -105,13 +112,21 @@ mod tests {
     }
 
     #[test]
-    fn settings_and_loose_programs_are_no_other_game_files() {
+    fn settings_saved_games_and_loose_programs_are_no_other_game_files() {
         let plain = Folder::new("files-base", &[INI, LION]).line();
         let ini = (
             INI.0,
             "[resource]\npath=./updates;.\n[user]\nfullscreen=1\n",
         );
-        let more = [ini, LION, ("dw.exe", "x"), ("bflogo.wmv", "x")];
+        let more = [
+            ini,
+            LION,
+            ("dw.exe", "x"),
+            ("bflogo.wmv", "x"),
+            ("directx/setup.cfg", "x"),
+            ("Saved Games/my zoo.zoo", "x"),
+            ("My saves/my zoo.zoo", "x"),
+        ];
         assert_eq!(Folder::new("files-more", &more).line(), plain);
     }
 
