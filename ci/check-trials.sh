@@ -660,6 +660,16 @@ check base-trial same 'f=$(mktemp); g=$(mktemp); printf "1 scroll 1 0\n3 rotate 
 # A run on the wall clock (no --seed) tells the seconds that seeded its generator, and its replay uses
 # them: the animals draw, and the replay gives the same log.
 check base-trial same 'g=$(mktemp); wallclock=1 rz run maps/scn01a.zoo --headless --passes 600 --clock 67 >"$g"; grep -q "sim seed" "$g" && rz run maps/scn01a.zoo --headless --replay "$g" | cmp -s - "$g" && echo same; rm -f "$g"'
+# A log of a game with an open guest panel replays to the same lines.
+panel_replay() { # panel_replay <map>
+  d=$(mktemp -d)
+  printf '1 pause\n2 mouse 658 606\n3 down\n4 up\n6 mouse 1005 667\n7 down\n8 up\n' >"$d/script"
+  rz run "$1" --headless --seed 3 --passes 14 --clock 67 --script "$d/script" >"$d/log" 2>/dev/null
+  grep -c -m1 ' panel guest [0-9]' "$d/log"
+  if rz run "$1" --headless --replay "$d/log" 2>/dev/null | cmp -s - "$d/log"; then echo same; else echo different; fi
+  rm -rf "${d:?}"
+}
+check expansion-trial 1,same "panel_replay maps/scn19.zoo | paste -sd, -"
 # A replay with the game files of its log gives no warning, and one with other files a warning.
 check base-trial 0,1 'f=$(mktemp); g=$(mktemp); rz run maps/default.zoo --seed 1 --headless --passes 2 --clock 67 >"$f"; sed "s/^startup files .*/startup files 0/" "$f" >"$g"; for l in "$f" "$g"; do rz run maps/default.zoo --headless --replay "$l" 2>&1 >/dev/null | grep -c "other game files"; done | paste -sd, -; rm -f "$f" "$g"'
 

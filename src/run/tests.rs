@@ -323,7 +323,9 @@ fn a_log_is_read_back_as_passes_with_their_clock_and_commands() {
                pass 5 t=80 staff job 1 PutFood\n\
                pass 5 t=80 dev speed 1.1\n\
                pass 5 t=80 building use 7 1\n\
-               pass 5 t=80 building buy 7 hotdog 2\n";
+               pass 5 t=80 building buy 7 hotdog 2\n\
+               pass 5 t=80 panel guest 7 \"Guest 7\" happiness 50 favourite \"Lion\" thoughts []\n\
+               pass 5 t=80 sound exhibit 2\n";
     assert_eq!(
         replay(log).unwrap(),
         (
