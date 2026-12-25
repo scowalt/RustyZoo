@@ -17,6 +17,16 @@ concurrency:
 jobs:
   upload:
     if: github.repository == 'scowalt/RustyZoo'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ios
+            profile: IOS_PROFILE
+            package: target/ios-store/RustyZoo.ipa
+          - platform: macos
+            profile: MAS_PROFILE
+            package: target/store/RustyZoo.pkg
     runs-on: xcode-27
     timeout-minutes: 60
     environment: testflight
@@ -28,9 +38,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install the Rust toolchain and the device target
+      - name: Install the Rust toolchain
+        run: rustup toolchain install --profile minimal
+
+      - name: Install the iOS device target
+        if: matrix.platform == 'ios'
         run: |
-          rustup toolchain install --profile minimal
           rustup target add aarch64-apple-ios
           rustc --version
           rustup target list --installed | grep -qx aarch64-apple-ios
@@ -47,7 +60,8 @@ jobs:
           [ -s target/THIRD-PARTY-NOTICES.txt ]
 
       # The fork's profile grants no iCloud container and no Game Center; TestFlight needs beta-reports-active.
-      - name: Use the fork's bundle ID and entitlements
+      - name: Use the fork's iOS bundle ID and entitlements
+        if: matrix.platform == 'ios'
         run: |
           sed -i '' 's|<string>com.rustyzoo.game</string>|<string>com.scowalt.rustyzoo</string>|' ios/Info.plist
           grep -q '<string>com.scowalt.rustyzoo</string>' ios/Info.plist
@@ -61,10 +75,12 @@ jobs:
         env:
           SIGNING_P12: ${{ secrets.SIGNING_P12 }}
           SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
-          IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
+          PROFILE_DATA: ${{ secrets[matrix.profile] }}
+          INSTALLER_P12: ${{ matrix.platform == 'macos' && secrets.MAS_INSTALLER_P12 || '' }}
+          INSTALLER_PASSWORD: ${{ matrix.platform == 'macos' && secrets.MAS_INSTALLER_P12_PASSWORD || '' }}
         run: |
           umask 077
-          kc=$RUNNER_TEMP/rustyzoo-ios.keychain-db
+          kc=$RUNNER_TEMP/rustyzoo-${{ matrix.platform }}.keychain-db
           echo "KEYCHAIN=$kc" >> "$GITHUB_ENV"
           pw=$(openssl rand -hex 24)
           security create-keychain -p "$pw" "$kc"
@@ -72,20 +88,43 @@ jobs:
           security unlock-keychain -p "$pw" "$kc"
           printf '%s' "$SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
           security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$SIGNING_P12_PASSWORD" -T /usr/bin/codesign
+          if [[ '${{ matrix.platform }}' == macos ]]; then
+            : "${INSTALLER_P12:?Missing MAS_INSTALLER_P12}" "${INSTALLER_PASSWORD:?Missing MAS_INSTALLER_P12_PASSWORD}"
+            printf '%s' "$INSTALLER_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$INSTALLER_PASSWORD" -T /usr/bin/productbuild
+            installer=$(security find-identity -v "$kc" | awk '/3rd Party Mac Developer Installer:/ { print $2; exit }')
+            echo "installer=${installer:?Missing Mac Installer Distribution identity}" >> "$GITHUB_OUTPUT"
+          fi
           rm -f "$RUNNER_TEMP/cert.p12"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$kc" > /dev/null
           security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
           identity=$(security find-identity -v -p codesigning "$kc" | awk '/Apple Distribution/ { print $2; exit }')
           [ -n "$identity" ] || { echo "::error title=Signing::no Apple Distribution identity"; exit 1; }
-          printf '%s' "$IOS_PROFILE" | base64 --decode > "$RUNNER_TEMP/rustyzoo-ios.mobileprovision"
+          printf '%s' "${PROFILE_DATA:?Missing ${{ matrix.profile }}}" | base64 --decode > "$RUNNER_TEMP/rustyzoo.profile"
           echo "identity=$identity" >> "$GITHUB_OUTPUT"
 
       - name: Build the signed ipa
+        if: matrix.platform == 'ios'
         run: |
           umask 022
           BUILD="${{ github.run_number }}.${{ github.run_attempt }}" IDENTITY="${{ steps.keychain.outputs.identity }}" \
-            PROFILE="$RUNNER_TEMP/rustyzoo-ios.mobileprovision" ios/build.sh device target/ios-store
+            PROFILE="$RUNNER_TEMP/rustyzoo.profile" ios/build.sh device target/ios-store
           [ -s target/ios-store/RustyZoo.ipa ]
+
+      - name: Build and sign the universal Mac app and installer
+        if: matrix.platform == 'macos'
+        run: |
+          umask 022
+          export PROFILE="$RUNNER_TEMP/rustyzoo.profile" BUILD="${{ github.run_number }}.${{ github.run_attempt }}"
+          team=$(security cms -D -i "$PROFILE" | plutil -extract TeamIdentifier.0 raw -)
+          export TEAM_ID="${team:?Missing profile team}"
+          sed -i '' 's/com\.rustyzoo\.game/com.scowalt.rustyzoo/g' packaging/macos/{Info.plist,store.sh}
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          packaging/macos/store.sh "${version:?Missing version}" 11.0 target/store "${{ steps.keychain.outputs.identity }}"
+          app=target/store/RustyZoo.app
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = com.scowalt.rustyzoo
+          chmod -R u+rwX,go+rX "$app"
+          productbuild --component "$app" /Applications --sign "${{ steps.keychain.outputs.installer }}" target/store/RustyZoo.pkg
 
       - name: Validate and upload to TestFlight
         env:
@@ -96,12 +135,12 @@ jobs:
           umask 077
           mkdir -p ~/.appstoreconnect/private_keys
           printf '%s' "$ASC_KEY_P8" | base64 --decode > ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
-          auth=(--type ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID")
-          xcrun altool --validate-app -f target/ios-store/RustyZoo.ipa "${auth[@]}"
-          xcrun altool --upload-app -f target/ios-store/RustyZoo.ipa "${auth[@]}"
+          auth=(--type '${{ matrix.platform }}' --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID")
+          xcrun altool --validate-app -f '${{ matrix.package }}' "${auth[@]}"
+          xcrun altool --upload-app -f '${{ matrix.package }}' "${auth[@]}"
 
       - name: Delete the keychain and the key
         if: always() && steps.keychain.outcome != 'skipped'
         run: |
           security delete-keychain "$KEYCHAIN" || true
-          rm -rf "$RUNNER_TEMP"/*.p12 "$RUNNER_TEMP/rustyzoo-ios.mobileprovision" ~/.appstoreconnect/private_keys
+          rm -rf "$RUNNER_TEMP"/*.p12 "$RUNNER_TEMP/rustyzoo.profile" ~/.appstoreconnect/private_keys
