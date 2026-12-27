@@ -2254,6 +2254,26 @@ fn phone_fence_outlines_one_animal_side_tile_per_wall_even_across_the_first_post
 }
 
 #[test]
+fn phone_fence_outline_stays_visible_between_overlapping_posts_at_half_zoom() {
+    let install = cache_install_with("fence-zoom", frame_file(), &[]);
+    let vfs = Vfs::open(&install.0).unwrap();
+    let catalogue = exhibit_catalogue("");
+    let mut app = phone_fence_app(&vfs, &catalogue, "fence-zoom");
+    let camera = app.camera().unwrap().clone();
+    let mut tap = phone_taps(0);
+    for (x, y) in [(24, 24), (25, 24), (25, 25), (24, 24)] {
+        tap(&mut app, world_point(&camera, x * 64, y * 64));
+    }
+    app.pass(100, &[Command::Scale(640, 300, 5_000)]);
+    app.paint();
+    assert_eq!(app.scale(), Some(0.5));
+    assert!(
+        mint_outline(&app, 24, 24, [0; 4]),
+        "missing animal-side outline on the enclosed tile"
+    );
+}
+
+#[test]
 fn phone_fence_outline_follows_the_selected_tiles_slope_above_its_neighbours() {
     let install = cache_install_with("fence-slope", frame_file(), &[]);
     let vfs = Vfs::open(&install.0).unwrap();
