@@ -355,12 +355,12 @@ impl App<'_> {
         let width = frame.width as i32;
         let run = &game.placing.run;
         let closed = plan.closed();
-        for tile in wall_tiles(run, closed) {
-            icons::outline(frame, &game.camera, &game.world.zoo, tile);
-        }
         for (index, post) in plan.corners().enumerate() {
             let at = screen(&game.camera, &game.world.zoo, post, (0, 0));
             icons::post(frame, at, index == 0);
+        }
+        for tile in wall_tiles(run, closed) {
+            icons::outline(frame, &game.camera, &game.world.zoo, tile);
         }
         let show_price = plan.valid(run);
         let paint =
