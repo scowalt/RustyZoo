@@ -28,7 +28,52 @@ pub(super) struct Experiments {
     edited: bool,
 }
 
+pub struct ExperimentControl<'a> {
+    pub id: i32,
+    pub identifier: &'static str,
+    pub area: (i32, i32, i32, i32),
+    pub label: &'a str,
+    pub toggle: Option<(bool, &'a str)>,
+}
+
 impl App<'_> {
+    pub fn experiment_controls(&self) -> impl Iterator<Item = ExperimentControl<'_>> {
+        let controls = [
+            (EXPERIMENTS_BUTTON, "rz.experiments.open"),
+            (TAP_TO_BUILD, "rz.experiments.fences"),
+            (EXPERIMENTS_BACK, "rz.experiments.back"),
+        ];
+        let active = self.options.experiments.is_some() && self.game_options_visible();
+        controls.into_iter().filter_map(move |(id, identifier)| {
+            let ui = self.ui.as_ref().filter(|_| active)?;
+            let button = ui.pressable_button(id)?;
+            let text = |index: usize| str::from_utf8(ui.tree.elements[index].text.as_deref()?).ok();
+            let mut area = ui.tree.rect(button);
+            let (label, toggle) = if id == TAP_TO_BUILD {
+                let label = ui.tree.find(TAP_TO_BUILD_LABEL)?;
+                let (x, _, width, _) = ui.tree.rect(label);
+                area.2 = x + width - area.0;
+                let help = text(ui.tree.find(TAP_TO_BUILD_HELP)?)?;
+                (text(label)?, Some((ui.is_down(id), help)))
+            } else {
+                (text(button)?, None)
+            };
+            Some(ExperimentControl {
+                id,
+                identifier,
+                area,
+                label,
+                toggle,
+            })
+        })
+    }
+
+    pub fn experiment_press(&self, id: i32) -> Option<Command> {
+        self.experiment_controls()
+            .any(|control| control.id == id)
+            .then_some(Command::Press(id))
+    }
+
     pub fn tap_to_build(&self) -> Option<bool> {
         self.options.experiments.as_ref().map(|e| e.tap_to_build)
     }

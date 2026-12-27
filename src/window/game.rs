@@ -429,7 +429,7 @@ impl<'v> Shell<'v> {
             experiments: if self.scripted {
                 None
             } else {
-                experiments::Experiments::new()
+                experiments::Experiments::new(&self.screen)
             },
             seen_alternate,
             start: 0,
@@ -580,6 +580,7 @@ impl Play<'_> {
         #[cfg(target_os = "ios")]
         if let Some(experiments) = &self.experiments {
             experiments.save(&mut self.app, state, commands);
+            experiments.show(&self.app, screen);
         }
         self.typing
             .follow(screen, &mut self.app, take(&mut state.keyboard_hidden));

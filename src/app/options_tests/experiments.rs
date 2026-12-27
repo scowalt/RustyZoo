@@ -55,6 +55,57 @@ fn the_menu_needs_a_device_preference_not_a_touch_pointer() {
 }
 
 #[test]
+fn accessible_controls_follow_the_page_and_press_the_recorded_buttons() {
+    with_options("experiments-access", "", |t, _| {
+        t.open(1506);
+        assert_eq!(t.app.experiment_controls().count(), 0);
+        t.pass(&[Command::Experiments(false)]);
+        let controls: Vec<_> = t.app.experiment_controls().collect();
+        assert_eq!(controls.len(), 1);
+        let entry = &controls[0];
+        assert_eq!(
+            (entry.identifier, entry.label),
+            ("rz.experiments.open", "Experiments")
+        );
+        t.pass(&[t.app.experiment_press(entry.id).unwrap()]);
+        assert_eq!(t.app.experiment_press(EXPERIMENTS_BUTTON), None);
+        let controls: Vec<_> = t.app.experiment_controls().collect();
+        assert_eq!(controls.len(), 2);
+        let (fences, back) = (&controls[0], &controls[1]);
+        assert_eq!(fences.identifier, "rz.experiments.fences");
+        assert_eq!(fences.label, "Tap to Build Exhibit Fences");
+        assert_eq!(fences.area, (32, 128, 119, 48));
+        assert_eq!(
+            fences.toggle,
+            Some((false, "Tap each corner. Check the price before you build."))
+        );
+        assert_eq!(
+            (back.identifier, back.label),
+            ("rz.experiments.back", "Back")
+        );
+        let (toggle, back) = (fences.id, back.id);
+        t.pass(&[t.app.experiment_press(toggle).unwrap()]);
+        assert_eq!(t.app.take_tap_to_build_request(), Some(true));
+        let fences = t.app.experiment_controls().next().unwrap();
+        assert!(matches!(fences.toggle, Some((true, _))));
+        let press = format!("pass {} t={} press {toggle}", t.now / 20, t.now);
+        assert!(t.lines.contains(&press));
+        t.ui()
+            .ask(QUESTION, b"sure?", crate::ui::interface::Buttons::OK);
+        assert_eq!(t.app.experiment_controls().count(), 0);
+        assert_eq!(t.app.experiment_press(toggle), None);
+        t.pass(&[Command::Key(Key::Enter, false, false)]);
+        t.ui().lock(TAP_TO_BUILD);
+        assert_eq!(t.app.experiment_press(toggle), None);
+        t.pass(&[t.app.experiment_press(back).unwrap()]);
+        assert_eq!(t.app.experiment_press(back), None);
+        assert!(t.ui().shown(LOAD_BUTTON));
+        t.press(1507);
+        assert_eq!(t.app.experiment_controls().count(), 0);
+    });
+}
+
+#[test]
 fn back_tabs_and_reopening_return_to_the_original_file_controls() {
     with_options("experiments-back", "", |t, _| {
         t.app.follow_window("auto");

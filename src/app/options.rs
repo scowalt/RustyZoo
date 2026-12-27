@@ -5,6 +5,7 @@
 //! as well as to the settings of the user folder, so "the value in the ini" is always the latest.
 
 mod experiments;
+pub use experiments::ExperimentControl;
 
 use super::*;
 use crate::timing::ini_whole;
