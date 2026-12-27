@@ -1,4 +1,4 @@
-use super::{Action, Camera, Corner, Facing, Framebuffer, Plan, Rect, Zoo, screen};
+use super::{Action, Camera, Corner, Facing, Framebuffer, Rect, Zoo, screen};
 
 type Color = [u8; 3];
 const GOLD: Color = [255, 211, 70];
@@ -137,50 +137,9 @@ pub(super) fn button(frame: &mut Framebuffer, at: Corner, action: Action, active
     }
 }
 
-pub(super) fn arrows(frame: &mut Framebuffer, plan: &Plan, camera: &Camera, zoo: &Zoo) {
-    let corners: Vec<_> = plan.corners().collect();
-    let sign = if plan.facing == Facing::Inward { 1 } else { -1 };
-    if !plan.closed() {
-        for pair in corners.windows(2).rev().take(2) {
-            let (x, y) = screen(camera, zoo, pair[0]);
-            let (a, b) = screen(camera, zoo, pair[1]);
-            let nx = (pair[0].1 - pair[1].1).signum() * sign;
-            let ny = (pair[1].0 - pair[0].0).signum() * sign;
-            let (dx, dy) = crate::render::order::project(camera.rotation, 64 * nx, 64 * ny, 0);
-            arrow(
-                frame,
-                ((a + x) / 2, (b + y) / 2 - 34),
-                dx.signum(),
-                dy.signum(),
-            );
-        }
-        return;
-    }
-    let Some((i, &back)) = corners
-        .iter()
-        .enumerate()
-        .min_by_key(|&(_, &(x, y))| camera.placed((64 * x, 64 * y, 0)).1)
-    else {
-        return;
-    };
-    let (x, y) = screen(camera, zoo, back);
-    let n = corners.len();
-    for end in [corners[(i + n - 1) % n], corners[(i + 1) % n]] {
-        let (a, b) = screen(camera, zoo, end);
-        if (a - x).abs() < 38 {
-            continue;
-        }
-        let dx = (x - a).signum() * sign;
-        let at = ((a + x) / 2, (b + y) / 2 - 34);
-        arrow(frame, at, dx, sign);
-    }
-}
-
-fn arrow(frame: &mut Framebuffer, at: Corner, dx: i32, sign: i32) {
-    let shaft = [(-13 * dx, -7 * sign), (13 * dx, 7 * sign)];
-    let head = [(8 * dx, -6 * sign), shaft[1], (0, 11 * sign)];
-    for (r, color) in [(5.8, INK), (2.9, GOLD)] {
-        stroke(frame, at, r, color, &shaft);
-        stroke(frame, at, r, color, &head);
-    }
+pub(super) fn outline(frame: &mut Framebuffer, camera: &Camera, zoo: &Zoo, tile: Corner) {
+    let path = [(0, 0), (64, 0), (64, 64), (0, 64), (0, 0)]
+        .map(|offset| screen(camera, zoo, tile, offset));
+    stroke(frame, (0, 0), 1.60, [36, 97, 59], &path);
+    stroke(frame, (0, 0), 0.86, [97, 221, 137], &path);
 }
