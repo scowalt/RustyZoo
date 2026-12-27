@@ -618,6 +618,8 @@ fn commands_have_a_text_form_that_reads_back() {
     for command in [
         Command::Scroll(-1, 1),
         Command::Scroll(0, 0),
+        Command::Experiments(false),
+        Command::Experiments(true),
         Command::Pan(-13, 27),
         Command::Pan(0, 0),
         Command::Pointer(Some((-3, 700))),
