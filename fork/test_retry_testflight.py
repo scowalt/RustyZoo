@@ -2,7 +2,7 @@ import json
 import subprocess
 import unittest
 from contextlib import redirect_stdout
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import retry_testflight
 
@@ -27,14 +27,17 @@ class RetryTestFlight(unittest.TestCase):
         self.mac = dict(self.ios, id=102, name=MACOS)
         self.jobs = [self.ios, self.mac]
         self.annotations = [{"annotation_level": "failure", "message": MISSING}]
+        self.ios_annotations = Mock(return_value=self.annotations)
+        self.mac_annotations = Mock(return_value=self.annotations)
+        self.sleep = Mock()
 
     def check_retry(self, *expected):
         attempt = self.event["run_attempt"]
         responses = {
-            f"actions/runs/42/attempts/{attempt}/jobs": {"total_count": len(self.jobs), "jobs": self.jobs},
-            "check-runs/101/annotations": self.annotations,
-            "check-runs/102/annotations": self.annotations,
-            "actions/workflows/fork-testflight.yml/runs?branch=master&per_page=1": {"workflow_runs": [self.latest]},
+            f"actions/runs/42/attempts/{attempt}/jobs": lambda: {"total_count": len(self.jobs), "jobs": self.jobs},
+            "check-runs/101/annotations": self.ios_annotations,
+            "check-runs/102/annotations": self.mac_annotations,
+            "actions/workflows/fork-testflight.yml/runs?branch=master&per_page=1": lambda: {"workflow_runs": [self.latest]},
         }
         writes = []
 
@@ -42,10 +45,10 @@ class RetryTestFlight(unittest.TestCase):
             self.assertTrue(check)
             if command[:2] == ["gh", "api"]:
                 path = command[2].removeprefix(f"repos/{REPO}/")
-                return subprocess.CompletedProcess(command, 0, json.dumps(responses[path]))
+                return subprocess.CompletedProcess(command, 0, json.dumps(responses[path]()))
             writes.append(command)
 
-        with patch("subprocess.run", side_effect=gh), redirect_stdout(None):
+        with patch("subprocess.run", side_effect=gh), patch("time.sleep", self.sleep), redirect_stdout(None):
             try:
                 retry_testflight.main(self.event)
             finally:
@@ -58,6 +61,11 @@ class RetryTestFlight(unittest.TestCase):
             with self.subTest(event=event):
                 self.event["event"] = event
                 self.check_retry("42", "--failed")
+
+    def test_wait_for_mac_annotation_before_retrying_both_uploads(self):
+        self.mac_annotations.side_effect = [[], self.annotations]
+        self.check_retry("42", "--failed")
+        self.sleep.assert_called_once()
 
     def test_preserve_successful_ios_upload(self):
         self.ios.update(conclusion="success", runner_id=123, steps=[{"name": "Validate and upload to TestFlight"}])
@@ -84,7 +92,7 @@ class RetryTestFlight(unittest.TestCase):
     def test_no_retry_for_user_cancellation_or_warning(self):
         for level, message in [("failure", "The run was canceled by a user."), ("warning", MISSING)]:
             with self.subTest(level=level):
-                self.annotations = [{"annotation_level": level, "message": message}]
+                self.annotations[:] = [{"annotation_level": level, "message": message}]
                 self.check_retry()
 
     def test_only_failures_from_the_trusted_workflow(self):
