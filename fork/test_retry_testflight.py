@@ -61,11 +61,45 @@ class RetryTestFlight(unittest.TestCase):
             with self.subTest(event=event):
                 self.event["event"] = event
                 self.check_retry("42", "--failed")
+                self.sleep.assert_not_called()
 
     def test_wait_for_mac_annotation_before_retrying_both_uploads(self):
         self.mac_annotations.side_effect = [[], self.annotations]
         self.check_retry("42", "--failed")
         self.sleep.assert_called_once()
+
+    def test_wait_for_both_annotations_together(self):
+        self.ios["conclusion"] = "failure"
+        warning = {"annotation_level": "warning", "message": MISSING}
+        self.ios_annotations.side_effect = [[], self.annotations]
+        self.mac_annotations.side_effect = [[], [warning], self.annotations]
+        self.check_retry("42", "--failed")
+        self.assertEqual(self.sleep.call_count, 2)
+
+    def test_timeout_retries_only_confirmed_runner_failures(self):
+        self.mac_annotations.return_value = []
+        for ios, expected in [(self.annotations, ("--job", "101")), ([], ())]:
+            with self.subTest(ios_confirmed=bool(ios)):
+                self.ios_annotations.return_value = ios
+                self.sleep.reset_mock()
+                self.check_retry(*expected)
+                self.assertEqual(sum(wait.args[0] for wait in self.sleep.call_args_list), 120)
+
+    def test_skip_upload_with_mixed_failure_reasons(self):
+        other = {"annotation_level": "failure", "message": "The run was canceled by a user."}
+        self.mac_annotations.side_effect = [[], [*self.annotations, other]]
+        self.check_retry("--job", "101")
+        self.sleep.assert_called_once()
+
+    def test_skip_attempt_superseded_while_waiting(self):
+        self.mac_annotations.side_effect = [[], self.annotations]
+        self.sleep.side_effect = lambda _: self.latest.update(run_attempt=2)
+        self.check_retry()
+
+    def test_late_api_failure_aborts_retry(self):
+        self.mac_annotations.side_effect = [[], subprocess.CalledProcessError(1, ["gh", "api"])]
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.check_retry()
 
     def test_preserve_successful_ios_upload(self):
         self.ios.update(conclusion="success", runner_id=123, steps=[{"name": "Validate and upload to TestFlight"}])
@@ -88,12 +122,15 @@ class RetryTestFlight(unittest.TestCase):
             with self.subTest(change=change):
                 self.jobs = [dict(self.ios, **change)]
                 self.check_retry()
+                self.ios_annotations.assert_not_called()
+                self.sleep.assert_not_called()
 
     def test_no_retry_for_user_cancellation_or_warning(self):
-        for level, message in [("failure", "The run was canceled by a user."), ("warning", MISSING)]:
-            with self.subTest(level=level):
-                self.annotations[:] = [{"annotation_level": level, "message": message}]
-                self.check_retry()
+        cancelled = {"annotation_level": "failure", "message": "The run was canceled by a user."}
+        self.ios_annotations.return_value = [cancelled]
+        self.mac_annotations.return_value = [{"annotation_level": "warning", "message": MISSING}]
+        self.check_retry()
+        self.ios_annotations.assert_called_once()
 
     def test_only_failures_from_the_trusted_workflow(self):
         other = {"full_name": "someone/RustyZoo"}

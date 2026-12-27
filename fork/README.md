@@ -14,6 +14,8 @@ The workflow runs only in `scowalt/RustyZoo` and reads its secrets from the `tes
 
 If GitHub reports that it couldn't assign a hosted runner, [the retry workflow](../.github/workflows/fork-testflight-retry.yml) reruns only the affected uploads in the latest TestFlight run on `master`. For example, if iOS already uploaded and macOS never got a runner, only macOS retries. A cancellation by a user or a failure on a runner never triggers a retry.
 
+GitHub can post a failure annotation after an upload ends. For uploads with no runner and no steps, the workflow waits up to two minutes for those annotations. It checks both uploads together and skips any that still have no failure reason.
+
 After 24 attempts, including the first run and any manual retries, the retry workflow reports an error if an upload still needs a runner.
 
 ### Experimental exhibit fences
