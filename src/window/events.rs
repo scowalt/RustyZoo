@@ -240,6 +240,14 @@ fn from_touch(event: &Event) -> bool {
 }
 
 impl State {
+    #[cfg(any(target_os = "ios", test))]
+    pub fn tap_to_build(&mut self, ipad: bool, enabled: bool, commands: &mut Vec<Command>) {
+        if !ipad || self.ipad_fences == Some(true) {
+            commands.push(Command::TouchFences(enabled));
+        }
+        self.ipad_fences = (ipad && enabled).then_some(false);
+    }
+
     /// Turns an event into a command or a change of state.
     pub fn note(&mut self, event: Event, commands: &mut Vec<Command>) {
         let _ = crate::opened::note(&event);
@@ -458,8 +466,10 @@ impl State {
             }
             match raw {
                 Raw::TouchFences(on) => {
-                    if self.ipad_fences != Some(on) {
-                        self.ipad_fences = Some(on);
+                    if let Some(current) = &mut self.ipad_fences
+                        && *current != on
+                    {
+                        *current = on;
                         commands.push(Command::TouchFences(on));
                     }
                 }

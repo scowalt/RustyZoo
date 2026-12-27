@@ -23,7 +23,7 @@ pub(super) struct Placing {
     /// The pieces of the path or fence drag in progress, the start first (empty without a drag).
     pub(super) run: Vec<Pending>,
     pub(super) fence_plan: Option<fence_plan::Plan>,
-    pub(super) parked_plan: Option<fence_plan::Plan>,
+    pub(super) parked_plan: Option<ParkedPlan>,
     pub(super) hover: bool,
     /// The entity under the pointer with no tool (unit placing 8.8): its id, and whether it is
     /// tinted. Its id is the remembered pair of the name label.
@@ -31,31 +31,60 @@ pub(super) struct Placing {
     pub(super) tints: Tints,
 }
 
-impl Placing {
+pub(super) struct ParkedPlan {
+    plan: fence_plan::Plan,
+    interrupted_by_options: bool,
+}
+
+impl Game {
     fn select_fence_plan(
         &mut self,
-        tool: Option<&crate::entity::EntityType>,
+        cat: &crate::entity::Catalogue,
         touch: bool,
         width: i32,
         ui: &mut Interface,
     ) {
-        let exhibit = tool.is_some_and(fence_plan::exhibit);
-        let on_toolbar = self.fence_plan.is_some() && fence_plan::over_toolbar(width, ui.pointer());
+        let tool = self.build.tool();
+        let exhibit = tool
+            .and_then(|ty| cat.types.get(ty))
+            .is_some_and(fence_plan::exhibit);
+        let placing = &mut self.placing;
+        let on_toolbar =
+            placing.fence_plan.is_some() && fence_plan::over_toolbar(width, ui.pointer());
         if exhibit && (touch || on_toolbar) {
-            self.fence_plan.get_or_insert_with(|| {
-                self.parked_plan
+            placing.fence_plan.get_or_insert_with(|| {
+                placing
+                    .parked_plan
                     .take()
-                    .unwrap_or_else(fence_plan::Plan::new)
+                    .map_or_else(fence_plan::Plan::new, |p| p.plan)
             });
             return;
         }
-        if let Some(plan) = self.fence_plan.take() {
-            self.parked_plan = Some(plan);
-            self.run.clear();
+        if let Some(plan) = placing.fence_plan.take() {
+            placing.parked_plan = Some(ParkedPlan {
+                plan,
+                interrupted_by_options: false,
+            });
+            placing.run.clear();
             ui.touch();
         }
-        if !exhibit {
-            self.parked_plan = None;
+        let Some(parked) = &mut placing.parked_plan else {
+            return;
+        };
+        if exhibit {
+            parked.interrupted_by_options = false;
+        } else if tool.is_some()
+            || self.build.gating()
+            || self.build.bulldozing()
+            || self.terrain.mode().is_some()
+            || self.carry.is_some()
+            || self.staff.assigning
+        {
+            placing.parked_plan = None;
+        } else if ui.shown(OPTIONS_PANEL) {
+            parked.interrupted_by_options = true;
+        } else if !parked.interrupted_by_options {
+            placing.parked_plan = None;
         }
     }
 }
@@ -85,12 +114,7 @@ impl App<'_> {
         let cat = self.renderer.catalogue();
         game.build.set_month(self.sim.calendar().date().month);
         let before = game.placing.pending.take();
-        game.placing.select_fence_plan(
-            game.build.tool().and_then(|ty| cat.types.get(ty)),
-            self.touch_fences,
-            self.frame.width as i32,
-            ui,
-        );
+        game.select_fence_plan(cat, self.touch_fences, self.frame.width as i32, ui);
         let habits = |e: &Entity| habit(cat, e);
         let dirt = place::dirt(&game.world, game.terrain.types(), &habits);
         let (step, view) = (game.build.step(), game.camera.rotation);

@@ -19,6 +19,7 @@ fn words(label: &str) -> bool {
 fn the_main_menu_has_an_entry_that_asks_for_the_settings() {
     with_menu("settings-menu", "", |app, _| {
         app.pass(0, &[]);
+        assert!(!app.game_options_visible());
         let text = label(app, SETTINGS_MENU_BUTTON).expect("the entry is there");
         assert!(words(&text), "{text}");
         let ui = app.interface().unwrap();
@@ -41,6 +42,7 @@ fn the_options_window_entry_asks_first_whether_to_save() {
         app.interface().unwrap().show(5);
         now += 66;
         app.pass(now, &[]);
+        assert!(app.game_options_visible());
         assert!(words(
             &label(app, SETTINGS_GAME_BUTTON).expect("in the options window")
         ));
@@ -52,8 +54,10 @@ fn the_options_window_entry_asks_first_whether_to_save() {
         now += 66;
         app.pass(now, &[Command::Press(SETTINGS_GAME_BUTTON)]);
         assert!(app.interface().unwrap().modal_open() && !app.quit());
+        assert!(!app.game_options_visible());
         now += 66;
         app.pass(now, &key(Key::Escape));
+        assert!(app.game_options_visible());
         assert!(!app.quit() && !app.take_settings_request());
         // No leaves without saving: the game ends and the launcher is asked for.
         now += 66;

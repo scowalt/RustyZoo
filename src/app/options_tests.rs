@@ -663,8 +663,10 @@ fn the_help_topics_are_listed_once_from_the_versioned_files_in_order() {
 fn the_help_button_opens_the_about_topic_and_f1_the_one_shown_last() {
     with_options("help", "", |t, _| {
         t.press(1004);
+        assert!(t.app.game_options_visible());
         t.press(1509);
         assert!(t.ui().shown(38));
+        assert!(!t.app.game_options_visible());
         let text = |t: &mut T, id| String::from_utf8(t.ui().text(id).unwrap()).unwrap();
         let version = env!("CARGO_PKG_VERSION");
         assert_eq!(text(t, 28002), "About the game");
@@ -679,6 +681,7 @@ fn the_help_button_opens_the_about_topic_and_f1_the_one_shown_last() {
         );
         t.press(28007);
         assert!(!t.ui().shown(38));
+        assert!(t.app.game_options_visible());
         // F1 reopens the topic shown last; the button, when shown, shows the About topic again.
         t.pass(&[Command::Key(Key::F1, false, false)]);
         assert_eq!(text(t, 28002), "Zebra");
@@ -1147,6 +1150,7 @@ fn the_enhanced_options_window_has_a_report_button_that_opens_the_form() {
         assert!(!t.app.take_report_request());
         let off = crate::bugreport::unavailable();
         t.press(REPORT_BUTTON);
+        assert!(!t.app.game_options_visible());
         assert_eq!(t.app.take_report_request(), off.is_none());
         assert!(!t.app.take_report_request(), "once");
         if let Some(why) = off {

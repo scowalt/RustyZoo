@@ -12,7 +12,7 @@ The workflow runs only in `scowalt/RustyZoo` and reads its secrets from the `tes
 
 ### Experimental exhibit fences
 
-Only the fork's iPhone and iPad TestFlight builds offer [tap-to-build exhibit fences](../docs/ios.md#tap-to-build-exhibit-fences). Dragging remains the default. In the Settings app, open **RustyZoo** and turn on **Tap to Build Exhibit Fences** under **Experiments**. Quit and relaunch RustyZoo, then tap the corners and the gold checkmark to build.
+Only the fork's iPhone and iPad TestFlight builds offer [tap-to-build exhibit fences](../docs/ios.md#tap-to-build-exhibit-fences). Dragging remains the default. In your zoo, open **Game Options**, tap **Experiments**, and turn on **Tap to Build Exhibit Fences**. The change takes effect immediately and also appears in the Settings app under **RustyZoo**. Tap the corners, then the gold checkmark to build.
 
 ### Signing
 

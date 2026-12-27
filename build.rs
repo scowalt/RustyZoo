@@ -41,10 +41,12 @@ fn main() {
     // Objective-C.
     println!("cargo:rerun-if-changed=ios/picker.m");
     println!("cargo:rerun-if-changed=ios/icloud.m");
+    println!("cargo:rerun-if-changed=ios/experiments.m");
     if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "ios") {
         cc::Build::new()
             .file("ios/picker.m")
             .file("ios/icloud.m")
+            .file("ios/experiments.m")
             .flag("-fobjc-arc")
             .compile("picker");
         for framework in ["UIKit", "UniformTypeIdentifiers", "Foundation"] {

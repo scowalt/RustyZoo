@@ -2218,6 +2218,92 @@ fn phone_fence_can_buy_one_panel_and_clear_the_continuation_without_selling_it()
 }
 
 #[test]
+fn game_options_preserve_a_mixed_fence_draft_until_cancel_or_another_tool() {
+    let root = "[LayoutInfo]\nid=1\ndx=whole\ndy=whole\n\
+        [map]\ntype=ZTMapView\nid=7000\ndx=whole\ndy=whole\ntransparent=0\n\
+        [build]\ntype=UIButton\nid=1002\ndx=8\ndy=8\nstate=2048\naction=3\ntarget=8\n\
+        [dozer]\ntype=UIButton\nid=1028\ndx=8\ndy=8\nstate=2048\n\
+        [options]\ntype=UIButton\nid=1004\ndx=8\ndy=8\nstate=2048\naction=3\ntarget=5\n\
+        [c]\ntype=UILayout\nlayout=ui/c.lyt\nstate=1\n\
+        [o]\ntype=UILayout\nlayout=ui/o.lyt\nstate=1\n";
+    let build = "[LayoutInfo]\nid=8\ndx=100\ndy=100\n\
+        [tab]\ntype=UIButton\nid=3251\ndx=8\ndy=8\nstate=4104\nstringData=fence\n";
+    let install = cache_install_with(
+        "options-fence",
+        frame_file(),
+        &[
+            ("ui/root.lyt", root.as_bytes().to_vec()),
+            ("ui/c.lyt", build.as_bytes().to_vec()),
+            ("ui/o.lyt", b"[LayoutInfo]\nid=5\ndx=100\ndy=100\n".to_vec()),
+        ],
+    );
+    let vfs = Vfs::open(&install.0).unwrap();
+    let mut catalogue = exhibit_catalogue("");
+    catalogue.push(crate::fixtures::ty(
+        "fences",
+        "glass",
+        "f",
+        "[Member]\nfence\n[HabitatFence]\ncHeight=1\n[Characteristics/Integers]\ncPurchaseCost=150\n",
+    ));
+    let mut app = phone_fence_app(&vfs, &catalogue, "options-fence");
+    let mut tree = crate::ui::layout::Tree::load(&vfs, "ui/root.lyt", 0);
+    assert_eq!(tree.failure, None);
+    tree.resolve(1280, 600, |_| 12);
+    let mut ui = Interface::new(tree, Box::new(NoTexts));
+    for id in [1002, OPTIONS_BUTTON, BULLDOZER] {
+        ui.set_hidden(id, false);
+    }
+    app.set_interface(ui);
+    let construction = Command::Press(1002);
+    let options = Command::Press(OPTIONS_BUTTON);
+    app.pass(20, &[construction]);
+    let camera = app.camera().unwrap().clone();
+    let post = |x, y| world_point(&camera, x * 64, y * 64);
+    let mut tap = phone_taps(20);
+    tap(&mut app, post(24, 24));
+    tap(&mut app, post(30, 24));
+    app.game.as_mut().unwrap().build.hold(0);
+    tap(&mut app, post(30, 30));
+    tap(&mut app, (968, 48));
+    let game = app.game.as_ref().unwrap();
+    assert_eq!(game.cost(), Some(-1650));
+    let draft = game.placing.run.clone();
+    assert_eq!(draft[0].facing, 4);
+    app.pass(120, &[options]);
+    app.pass(140, &[]);
+    assert!(app.game_options_visible());
+    assert_eq!(app.game.as_ref().unwrap().cost(), None);
+    app.pass(150, &[Command::TouchFences(false)]);
+    app.pass(160, &[options]);
+    app.pass(170, &[construction]);
+    assert_eq!(app.finger_target(), crate::touch::Target::Tool);
+    app.pass(180, &[options]);
+    app.pass(190, &[Command::TouchFences(true)]);
+    app.pass(200, &[options]);
+    assert!(!app.game_options_visible());
+    app.pass(220, &[Command::Mouse(Mouse::Move(400, 400))]);
+    app.pass(240, &[construction]);
+    let game = app.game.as_ref().unwrap();
+    assert_eq!(game.placing.run, draft);
+    assert_eq!(game.money.cash, 50_000.0);
+    assert!(game.world.zoo.entities.is_empty());
+    app.pass(260, &[Command::Back]);
+    app.pass(280, &[Command::Press(3251)]);
+    assert_eq!(app.game.as_ref().unwrap().cost(), None);
+    let mut tap = phone_taps(280);
+    tap(&mut app, post(24, 24));
+    tap(&mut app, post(30, 24));
+    assert_eq!(app.game.as_ref().unwrap().cost(), Some(-900));
+    app.pass(340, &[options]);
+    app.pass(360, &[]);
+    app.pass(380, &[options]);
+    app.pass(400, &[Command::Press(BULLDOZER)]);
+    app.pass(420, &[construction]);
+    assert_eq!(app.game.as_ref().unwrap().cost(), None);
+    assert_eq!(app.money().unwrap().cash, 50_000.0);
+}
+
+#[test]
 fn phone_fence_mixes_styles_in_one_draft_or_across_an_open_purchase() {
     let install = cache_install_with("mixed-walls", frame_file(), &[]);
     let vfs = Vfs::open(&install.0).unwrap();
