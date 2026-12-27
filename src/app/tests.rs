@@ -2198,6 +2198,80 @@ fn phone_fence_build_lights_up_only_for_a_valid_wall_and_floats_above_the_map() 
     assert_eq!(app.game.as_ref().unwrap().money.cash, 49_250.0);
 }
 
+fn mint_outline(app: &App, x: i32, y: i32, heights: [i32; 4]) -> bool {
+    let frame = app.frame();
+    [(32, 0), (64, 32), (32, 64), (0, 32)]
+        .into_iter()
+        .zip(heights)
+        .all(|((dx, dy), z)| {
+            let (px, py) = world_point(app.camera().unwrap(), 64 * x + dx, 64 * y + dy);
+            let i = ((py - z) as usize * frame.width as usize + px as usize) * 4;
+            frame.pixels[i..i + 3] == [97, 221, 137]
+        })
+}
+
+#[test]
+fn phone_fence_outlines_one_animal_side_tile_per_wall_even_across_the_first_post() {
+    let install = cache_install_with("fence-tiles", frame_file(), &[]);
+    let vfs = Vfs::open(&install.0).unwrap();
+    let mut catalogue = exhibit_catalogue("");
+    catalogue.push(crate::fixtures::ty(
+        "fences",
+        "glass",
+        "f",
+        "[HabitatFence]\ncHeight=1\n",
+    ));
+    let mut app = phone_fence_app(&vfs, &catalogue, "fence-tiles");
+    let camera = app.camera().unwrap().clone();
+    let post = |x, y| world_point(&camera, 64 * x, 64 * y);
+    let mut tap = phone_taps(0);
+    let outlined = |app: &mut App| {
+        app.paint();
+        (21..=30)
+            .flat_map(|x| (23..=30).map(move |y| (x, y)))
+            .filter(|&(x, y)| mint_outline(app, x, y, [0; 4]))
+            .collect::<Vec<_>>()
+    };
+    tap(&mut app, post(25, 24));
+    assert!(outlined(&mut app).is_empty());
+    tap(&mut app, post(26, 24));
+    assert_eq!(outlined(&mut app), [(25, 24)]);
+    app.game.as_mut().unwrap().build.hold(2);
+    app.aim(false);
+    tap(&mut app, post(30, 24));
+    assert_eq!(outlined(&mut app), [(27, 24)]);
+    for (x, y) in [(30, 30), (22, 30), (22, 24), (23, 24)] {
+        tap(&mut app, post(x, y));
+    }
+    assert_eq!(
+        outlined(&mut app),
+        [(22, 24), (22, 26), (26, 29), (27, 24), (29, 27)]
+    );
+    tap(&mut app, post(25, 24));
+    assert_eq!(outlined(&mut app), [(22, 26), (25, 24), (26, 29), (29, 27)]);
+    tap(&mut app, (968, 48));
+    assert_eq!(outlined(&mut app), [(21, 26), (25, 23), (26, 30), (30, 27)]);
+}
+
+#[test]
+fn phone_fence_outline_follows_the_selected_tiles_slope_above_its_neighbours() {
+    let install = cache_install_with("fence-slope", frame_file(), &[]);
+    let vfs = Vfs::open(&install.0).unwrap();
+    let catalogue = exhibit_catalogue("");
+    let mut app = phone_fence_app(&vfs, &catalogue, "fence-slope");
+    app.game
+        .as_mut()
+        .unwrap()
+        .world
+        .set_tile(26, 24, 2, 0x50, 0);
+    let camera = app.camera().unwrap().clone();
+    let mut tap = phone_taps(0);
+    tap(&mut app, world_point(&camera, 24 * 64, 24 * 64));
+    tap(&mut app, world_point(&camera, 30 * 64, 24 * 64));
+    app.paint();
+    assert!(mint_outline(&app, 26, 24, [40, 48, 40, 32]));
+}
+
 #[test]
 fn phone_fence_can_buy_one_panel_and_clear_the_continuation_without_selling_it() {
     let install = cache_install_with("single-wall", frame_file(), &[]);

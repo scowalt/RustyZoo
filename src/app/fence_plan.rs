@@ -181,11 +181,32 @@ impl Plan {
     }
 }
 
-fn screen(camera: &Camera, zoo: &Zoo, (x, y): Corner) -> Corner {
+fn wall_tiles(run: &[Pending], closed: bool) -> impl Iterator<Item = Corner> {
+    fn middle(wall: &[Pending], rest: &[Pending]) -> Corner {
+        let len = wall.len() + rest.len();
+        let index = match wall[0].facing {
+            0 | 4 => (len - 1) / 2,
+            _ => len / 2,
+        };
+        wall.iter().chain(rest).nth(index).unwrap().tile
+    }
+
+    let mut walls = run.chunk_by(|a, b| a.facing == b.facing);
+    let wrap = match run {
+        [first, .., last] if closed && first.facing == last.facing => walls.next_back(),
+        _ => None,
+    };
+    let joined = wrap.map(|last| middle(last, walls.next().unwrap_or_default()));
+    joined
+        .into_iter()
+        .chain(walls.map(|wall| middle(wall, &[])))
+}
+
+fn screen(camera: &Camera, zoo: &Zoo, (x, y): Corner, (lx, ly): Corner) -> Corner {
     let z = zoo
         .tile(x as u32, y as u32)
-        .map_or(0, |t| crate::render::order::ground_height(t, 0, 0));
-    let (px, py) = camera.placed((64 * x, 64 * y, z));
+        .map_or(0, |t| crate::render::order::ground_height(t, lx, ly));
+    let (px, py) = camera.placed((64 * x + lx, 64 * y + ly, z));
     let (cx, cy) = camera.centre();
     (
         (px - cx) as i32 + camera.size.0 / 2,
@@ -246,7 +267,7 @@ impl App<'_> {
         let corner = (round(x), round(y));
         let close = plan.stretches.len() >= 2
             && plan.posts.first().is_some_and(|&start| {
-                let (a, b) = screen(&game.camera, zoo, start);
+                let (a, b) = screen(&game.camera, zoo, start, (0, 0));
                 corner == start || ((a - at.0) as f32).hypot((b - at.1) as f32) < 36.0
             });
         let Some(ty) = game.build.tool() else { return };
@@ -332,14 +353,14 @@ impl App<'_> {
         };
         let frame = &mut self.frame;
         let width = frame.width as i32;
-        for (index, post) in plan.corners().enumerate() {
-            let at = screen(&game.camera, &game.world.zoo, post);
-            icons::post(frame, at, index == 0);
-        }
         let run = &game.placing.run;
         let closed = plan.closed();
-        if !plan.stretches.is_empty() {
-            icons::arrows(frame, plan, &game.camera, &game.world.zoo);
+        for tile in wall_tiles(run, closed) {
+            icons::outline(frame, &game.camera, &game.world.zoo, tile);
+        }
+        for (index, post) in plan.corners().enumerate() {
+            let at = screen(&game.camera, &game.world.zoo, post, (0, 0));
+            icons::post(frame, at, index == 0);
         }
         let show_price = plan.valid(run);
         let paint =
