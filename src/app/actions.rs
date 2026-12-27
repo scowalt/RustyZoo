@@ -75,6 +75,7 @@ impl App<'_> {
         }
         for id in selected {
             match id {
+                EXPERIMENTS_BUTTON | EXPERIMENTS_BACK | options::FILE_TAB => self.file_pressed(id),
                 SAVE_BUTTON if self.game.is_some() => self.save_pressed(),
                 scenario::BUTTON if self.game.is_some() => self.objectives(),
                 LOAD_BUTTON if self.game.is_some() => self.ask(Asked::Load),

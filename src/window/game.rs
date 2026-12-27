@@ -429,7 +429,7 @@ impl<'v> Shell<'v> {
             experiments: if self.scripted {
                 None
             } else {
-                experiments::Experiments::new(&self.screen)
+                experiments::Experiments::new()
             },
             seen_alternate,
             start: 0,
@@ -506,8 +506,8 @@ impl Play<'_> {
         let state = &mut self.state;
         take_events(pump, state, (screen, sdl), commands);
         #[cfg(target_os = "ios")]
-        if let Some(experiments) = &mut self.experiments {
-            experiments.poll(state, commands);
+        if let Some(experiments) = &self.experiments {
+            experiments.refresh(&self.app, state, commands);
         }
         // A saved game that the system asks to open (the intro or the launcher may have noted it).
         if let Some(path) = crate::opened::take().filter(|_| !scripted) {
@@ -578,8 +578,8 @@ impl Play<'_> {
         }
         commands.clear();
         #[cfg(target_os = "ios")]
-        if let Some(experiments) = &mut self.experiments {
-            experiments.show(self.app.game_options_visible(), screen);
+        if let Some(experiments) = &self.experiments {
+            experiments.save(&mut self.app, state, commands);
         }
         self.typing
             .follow(screen, &mut self.app, take(&mut state.keyboard_hidden));

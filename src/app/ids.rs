@@ -33,6 +33,13 @@ pub(super) const RESUME_BUTTON: i32 = 1_500_000_002;
 /// The "RustyZoo settings" entries, under Exit of the main menu and under Exit Game.
 pub(super) const SETTINGS_MENU_BUTTON: i32 = 1_500_000_003;
 pub(super) const SETTINGS_GAME_BUTTON: i32 = 1_500_000_004;
+pub(super) const EXPERIMENTS_BUTTON: i32 = 1_500_000_005;
+pub(super) const EXPERIMENTS_BACK: i32 = 1_500_000_006;
+pub(super) const TAP_TO_BUILD: i32 = 1_500_000_007;
+pub(super) const TAP_TO_BUILD_LABEL: i32 = 1_500_000_008;
+pub(super) const TAP_TO_BUILD_HELP: i32 = 1_500_000_009;
+pub(super) const EXPERIMENTS_TITLE: i32 = 1_500_000_010;
+pub(super) const FILE_MENU: i32 = 1_500_000_011;
 /// The questions: save before starting a new zoo, before exiting.
 pub(super) const ASK_LEAVE: i32 = 153;
 pub(super) const ASK_EXIT: i32 = 151;

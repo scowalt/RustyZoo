@@ -37,6 +37,7 @@ impl App<'_> {
                 }
             }
             (Command::Quit, _) => self.quit = true,
+            (Command::Experiments(on), _) => self.set_tap_to_build(on),
             (Command::TouchFences(on), _) => self.touch_fences = on,
             (Command::Shift(on), Some(game)) => game.view.set_shift(on),
             // Ctrl+B, Ctrl+F, Ctrl+V and Ctrl+P press the buttons of the main bar (input 10);

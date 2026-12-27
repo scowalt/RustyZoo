@@ -1,7 +1,7 @@
 //! What the scenarios do to elements by id: disable, hide, and read a row of a list.
 
 use super::Interface;
-use crate::ui::layout::{DISABLED, Dim, HIDDEN, Kind, LOCKED, NEVER_SHOWN, Pos, SELECTED};
+use crate::ui::layout::{DISABLED, Dim, HIDDEN, Kind, LOCKED, NEVER_SHOWN, NOT_HIT, Pos, SELECTED};
 
 impl Interface {
     /// Adds a button `id` with the look of the button `template`, `step` pixels below it, in its
@@ -31,6 +31,34 @@ impl Interface {
         (e.action, e.target) = (0, 0);
         self.dirty = true;
         true
+    }
+
+    pub(crate) fn group_children(&mut self, parent: usize, id: i32) {
+        let tree = &mut self.tree;
+        let children = std::mem::take(&mut tree.elements[parent].children);
+        let group = tree.add_copy(parent, id, parent, parent);
+        for &child in &children {
+            tree.elements[child].parent = Some(group);
+        }
+        let group = &mut tree.elements[group];
+        (group.x, group.y) = (Pos::Left, Pos::Top);
+        (group.dx, group.dy) = (Dim::Whole, Dim::Whole);
+        group.children = children;
+    }
+
+    pub(crate) fn label_button(&mut self, button: usize, label: usize) {
+        let Kind::Button(button) = &mut self.tree.elements[button].kind else {
+            return;
+        };
+        button.label = Some(label);
+        let e = &mut self.tree.elements[label];
+        e.state |= NOT_HIT;
+        let text = e.text.as_deref().unwrap_or_default();
+        let (lines, _) = self.painter.text_lines(e, &self.strings, text);
+        let height = self.painter.line_height(e, &self.strings) * lines as i32;
+        if let Some(placed) = e.placed {
+            e.y_border = ((placed.dy - height) / 2).max(0);
+        }
     }
 
     /// Widens the button `id` (one added by [`Interface::add_button_below`], resolved) to hold its

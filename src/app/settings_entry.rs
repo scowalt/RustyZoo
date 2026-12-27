@@ -16,7 +16,6 @@ const TIP: (&str, &str) = (
 /// How far below Exit it sits in the main menu (the distance between Credits and Exit), and below
 /// the button above it in the options window.
 const MENU_STEP: i32 = 40;
-const GAME_STEP: i32 = 31;
 /// The step of the two rows under Exit when the recovery button is there too (one button high,
 /// plus a pixel): both stay inside an 800 x 600 menu, whose Exit row ends at 548.
 pub(super) const TIGHT_STEP: i32 = 24;
@@ -35,7 +34,7 @@ impl App<'_> {
             (
                 SETTINGS_GAME_BUTTON,
                 &[REPORT_BUTTON, EXIT_BUTTON][..],
-                GAME_STEP,
+                options::FILE_STEP,
             )
         };
         let Some(ui) = self.ui.as_mut().filter(|ui| ui.text(id).is_none()) else {

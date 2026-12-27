@@ -110,9 +110,17 @@ impl Interface {
     /// hit, inside its rectangle, and on an opaque pixel if it is transparent.
     fn widget_hit(&mut self, i: usize, at: (i32, i32)) -> bool {
         let e = &self.tree.elements[i];
-        if e.state & (HIDDEN | NEVER_SHOWN | NOT_HIT | TEMPLATE) != 0
-            || !inside(self.tree.rect(i), at)
+        if e.state & (HIDDEN | NEVER_SHOWN | NOT_HIT | TEMPLATE) != 0 {
+            return false;
+        }
+        if let Kind::Button(button) = &e.kind
+            && let Some(label) = button.label
+            && self.visible(label)
+            && inside(self.tree.rect(label), at)
         {
+            return true;
+        }
+        if !inside(self.tree.rect(i), at) {
             return false;
         }
         // A bar with nothing to scroll is not there.

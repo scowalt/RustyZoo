@@ -235,6 +235,7 @@ pub(crate) struct Look {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Button {
+    pub(crate) label: Option<usize>,
     /// The images of the states without an animation; each defaults to `normal`.
     pub(crate) highlighted: Option<Picture>,
     pub(crate) selected: Option<Picture>,
