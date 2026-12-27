@@ -59,7 +59,7 @@ In Scott's TestFlight builds for iPhone and iPad, open **Game Options** in your 
 
 The setting is off by default. Changes take effect immediately. You can also change it in the Settings app under **RustyZoo**.
 
-Select an exhibit fence and tap each corner with a finger. Drag to pan. Tap the gold post to close a loop, or leave the wall open. The paired arrows flip the panels, the curved arrow undoes a corner, and the trash can clears the draft. Check the price and tap the gold checkmark to buy.
+Select an exhibit fence and tap each corner with a finger. Drag to pan. Tap the gold post to close a loop, or leave the wall open. A mint outline marks one tile on the animal side of each straight wall. The paired arrows flip the panels, the curved arrow undoes a corner, and the trash can clears the draft. Check the price and tap the gold checkmark to buy.
 
 Opening **Game Options** leaves your draft unpaid. To resume it, turn the switch back on if needed and select an exhibit fence again. Cancelling the tool or choosing a different kind of tool clears the draft.
 
