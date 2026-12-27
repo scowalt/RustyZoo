@@ -1,6 +1,6 @@
 # iOS build (iPad and iPhone)
 
-An early build of RustyZoo for the iPad and the iPhone (one app for both, landscape only), to try in the Xcode simulator, or on a device once signed with one's own developer account. The app holds no game files: at the first start the player picks the folder of their own copy of the game (in the Files app) and the app copies the files the game reads into its own storage, once. The game files never leave the iPad. It is not signed and not on the App Store or TestFlight. The app needs iOS 15 or later.
+An early build of RustyZoo for the iPad and the iPhone (one app for both, landscape only), to try in the Xcode simulator, or on a device once signed with one's own developer account. The app holds no game files: at the first start the player picks the folder of their own copy of the game (in the Files app) and the app copies the files the game reads into its own storage, once. The game files never leave the iPad. Local builds are unsigned by default. [Scott's fork](../fork/README.md) distributes signed builds through TestFlight. The app needs iOS 15 or later.
 
 ## Building for the simulator
 
@@ -46,6 +46,14 @@ The iOS app and the Mac App Store build (feature `store`) can sign the player in
 - The keyboard shows only while a text field of the game has the focus. The picture is lifted by what the keyboard covers of the dialog that holds the field (SDL lifts the view by what the keyboard covers of the text input area, which the game sets to that dialog's rectangle), so the whole dialog, its list and its buttons stay in view. The area is cleared when the field goes. The windows are made landscape only (SDL's `SDL_ORIENTATIONS` hint, as in `Info.plist`): left to guess, SDL may take a landscape window for a portrait one when it moves the view for the keyboard, and the picture then stayed shrunk after the keyboard was hidden.
 - Use the Enhanced game version (launcher): the game takes the size of the screen. It stays inside the safe area (rounded corners, the home bar); the rest of the screen is black.
 - The window is always the whole screen, landscape.
+
+### Tap to build exhibit fences
+
+In Scott's TestFlight builds for iPhone and iPad, drag to build as usual or try the corner planner. In the Settings app, open **RustyZoo** and turn on **Tap to Build Exhibit Fences** under **Experiments**. The switch is off by default. Quit and relaunch RustyZoo after changing it.
+
+Select an exhibit fence and tap each corner with a finger. Drag to pan. Tap the gold post to close a loop, or leave the wall open. The paired arrows flip the panels, the curved arrow undoes a corner, and the trash can clears the draft. Check the price and tap the gold checkmark to buy.
+
+Decorative fences and tank walls still use dragging. On iPad, a mouse, trackpad, Apple Pencil, or controller can still drag to build. Touch the map with a finger to resume your draft.
 
 ## On an iPhone
 

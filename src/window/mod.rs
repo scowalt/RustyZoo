@@ -567,7 +567,12 @@ fn drop_start_input(pump: &mut EventPump, state: &mut State, commands: &mut Vec<
     state.pan = (0.0, 0.0);
     state.pan_carry = (0.0, 0.0);
     state.scale = None;
-    commands.retain(|c| matches!(c, Command::Quit | Command::Close | Command::Fullscreen(_)));
+    commands.retain(|c| {
+        matches!(
+            c,
+            Command::Quit | Command::Close | Command::Fullscreen(_) | Command::TouchFences(_)
+        )
+    });
 }
 
 /// Shows the texture in the window.

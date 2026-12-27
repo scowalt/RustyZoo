@@ -141,15 +141,8 @@ impl App<'_> {
             window: Default::default(),
             build: self.new_build(stored, exhibits),
             placing: pending::Placing {
-                pending: None,
-                made: None,
-                used: None,
-                gate: None,
-                gate_over: None,
-                run: Vec::new(),
-                hover: false,
-                hovered: None,
                 tints: Tints::load(self.renderer.vfs()),
+                ..Default::default()
             },
             water,
             smart: place::smart_fences(self.renderer.vfs().ini()),

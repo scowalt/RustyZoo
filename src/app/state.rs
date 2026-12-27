@@ -129,6 +129,7 @@ impl<'a> App<'a> {
             || self.assigning().is_some();
         match () {
             _ if !self.on_map => Target::Panel,
+            _ if game.placing.fence_plan.is_some() => Target::Map,
             _ if held => Target::Tool,
             _ => Target::Map,
         }

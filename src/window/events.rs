@@ -66,6 +66,7 @@ pub fn maximised(flags: WindowFlags, fullscreen: bool) -> bool {
 /// A mouse message in points of the window, kept until the loop knows where the picture is.
 #[derive(Debug, PartialEq)]
 pub enum Raw {
+    TouchFences(bool),
     Move(f32, f32),
     Down(f32, f32),
     /// The second press of a double click.
@@ -108,6 +109,7 @@ pub struct State {
     /// in the browser, none has yet). The mouse that SDL makes of a finger stays where the finger
     /// was, so the view does not scroll under it at the edge of the screen.
     pub no_mouse: bool,
+    pub ipad_fences: Option<bool>,
     /// The gamepads of the enhanced profile, which add to the mouse messages and the commands.
     pub pad: Option<super::pad::Pad>,
     /// The fingers on a touch screen.
@@ -266,6 +268,11 @@ impl State {
         self.viewer_keys.1 |= suspend;
         if self.interface {
             if let Some(pad) = &mut self.pad {
+                if self.ipad_fences.is_some()
+                    && matches!(event, Event::GamepadButtonDown { button, .. } if super::pad::press(button) == Some(super::pad::Press::Left))
+                {
+                    self.mouse.push(Raw::TouchFences(false));
+                }
                 pad.note(&event, sdl3::timer::ticks(), &mut self.mouse, commands);
             }
             commands.extend(input::interface_command(&event));
@@ -275,12 +282,18 @@ impl State {
                 if pen.phase == Phase::Down {
                     self.touch.pencil_used = true;
                     self.touch.cancel(&mut gestures);
+                    if self.ipad_fences.is_some() {
+                        self.mouse.push(Raw::TouchFences(false));
+                    }
                 }
                 self.pencil.note(pen, &mut gestures);
             }
             if let Some(finger) = finger(&event, self.points) {
                 // A finger that comes down while the pencil is down is a palm.
                 if finger.phase != Phase::Down || !self.pencil.busy() {
+                    if finger.phase == Phase::Down && self.ipad_fences.is_some() {
+                        self.mouse.push(Raw::TouchFences(true));
+                    }
                     self.touch.note(finger, &mut gestures);
                 }
             }
@@ -305,10 +318,15 @@ impl State {
                     x,
                     y,
                     ..
-                } => self.mouse.push(match clicks {
-                    2 => Raw::Double(x, y),
-                    _ => Raw::Down(x, y),
-                }),
+                } => {
+                    if self.ipad_fences.is_some() {
+                        self.mouse.push(Raw::TouchFences(false));
+                    }
+                    self.mouse.push(match clicks {
+                        2 => Raw::Double(x, y),
+                        _ => Raw::Down(x, y),
+                    });
+                }
                 Event::MouseButtonUp {
                     mouse_btn: MouseButton::Left,
                     x,
@@ -439,6 +457,12 @@ impl State {
                 continue;
             }
             match raw {
+                Raw::TouchFences(on) => {
+                    if self.ipad_fences != Some(on) {
+                        self.ipad_fences = Some(on);
+                        commands.push(Command::TouchFences(on));
+                    }
+                }
                 Raw::Move(x, y) => {
                     let (px, py) = place((x, y))?;
                     commands.push(Command::Mouse(Mouse::Move(px, py)));

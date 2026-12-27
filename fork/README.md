@@ -6,9 +6,13 @@ Files in this folder and `.github/workflows/fork-testflight.yml` exist only in `
 
 Every push to `master` (including the daily upstream sync), plus a scheduled run on the 1st and 15th of each month, builds the iPad and iPhone app, signs it for the App Store and uploads it to TestFlight. TestFlight builds stop opening 90 days after upload, so the scheduled runs keep a current one available.
 
-The build is the same as upstream's App Store build (`ios/build.sh device` with the `store` feature), but uses the bundle ID `com.scowalt.rustyzoo` instead of `com.rustyzoo.game`. The store build leaves out the intro movies. iCloud save sync and Game Center are off, because the profile grants neither, so the workflow replaces `ios/RustyZoo.entitlements` before the build.
+The iOS build uses upstream's App Store script (`ios/build.sh device` with the `store` feature) with the bundle ID `com.scowalt.rustyzoo` instead of `com.rustyzoo.game`. The store build leaves out the intro movies. iCloud save sync and Game Center are off, because the profile grants neither, so the workflow replaces `ios/RustyZoo.entitlements` before the build.
 
 The workflow runs only in `scowalt/RustyZoo` and reads its secrets from the `testflight` environment, which only `master` can use.
+
+### Experimental exhibit fences
+
+Only the fork's iPhone and iPad TestFlight builds offer [tap-to-build exhibit fences](../docs/ios.md#tap-to-build-exhibit-fences). Dragging remains the default. In the Settings app, open **RustyZoo** and turn on **Tap to Build Exhibit Fences** under **Experiments**. Quit and relaunch RustyZoo, then tap the corners and the gold checkmark to build.
 
 ### Signing
 

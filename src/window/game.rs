@@ -207,6 +207,15 @@ impl<'v> Game<'v> {
         let scripted = !flags.script.is_empty();
         let script = take(&mut flags.script).into_iter().peekable();
         let mut commands = Vec::new();
+        #[cfg(target_os = "ios")]
+        if !scripted {
+            unsafe extern "C" {
+                fn rz_is_phone() -> i32;
+            }
+            if unsafe { rz_is_phone() } != 0 {
+                commands.push(Command::TouchFences(true));
+            }
+        }
         // The ini file starts the game in full screen; the camera is told before the first pass, so
         // it applies the zoom limit of a full screen to the stored zoom (camera 4.2, 8.3). The mode
         // is not written back: it is what the settings already say.
@@ -400,6 +409,13 @@ impl<'v> Shell<'v> {
             scripted: self.scripted,
             pad: self.pad.take(),
             pen: own_pen(),
+            #[cfg(target_os = "ios")]
+            ipad_fences: {
+                unsafe extern "C" {
+                    fn rz_is_pad() -> i32;
+                }
+                (!self.scripted && unsafe { rz_is_pad() } != 0).then_some(false)
+            },
             // The browser tells no position before the first event of a mouse.
             no_mouse: cfg!(target_os = "emscripten"),
             ..State::default()
