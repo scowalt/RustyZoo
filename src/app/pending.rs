@@ -4,6 +4,7 @@
 use super::*;
 
 /// What the tool places at the pointer, and the drag that buys it.
+#[derive(Default)]
 pub(super) struct Placing {
     /// The pending object: the tool at the place under the pointer, while the pointer (as the
     /// last move left it) is over the map view and a tool is chosen.
@@ -21,11 +22,42 @@ pub(super) struct Placing {
     pub(super) gate_over: Option<u32>,
     /// The pieces of the path or fence drag in progress, the start first (empty without a drag).
     pub(super) run: Vec<Pending>,
+    pub(super) fence_plan: Option<fence_plan::Plan>,
+    pub(super) parked_plan: Option<fence_plan::Plan>,
     pub(super) hover: bool,
     /// The entity under the pointer with no tool (unit placing 8.8): its id, and whether it is
     /// tinted. Its id is the remembered pair of the name label.
     pub(super) hovered: Option<(u32, bool)>,
     pub(super) tints: Tints,
+}
+
+impl Placing {
+    fn select_fence_plan(
+        &mut self,
+        tool: Option<&crate::entity::EntityType>,
+        touch: bool,
+        width: i32,
+        ui: &mut Interface,
+    ) {
+        let exhibit = tool.is_some_and(fence_plan::exhibit);
+        let on_toolbar = self.fence_plan.is_some() && fence_plan::over_toolbar(width, ui.pointer());
+        if exhibit && (touch || on_toolbar) {
+            self.fence_plan.get_or_insert_with(|| {
+                self.parked_plan
+                    .take()
+                    .unwrap_or_else(fence_plan::Plan::new)
+            });
+            return;
+        }
+        if let Some(plan) = self.fence_plan.take() {
+            self.parked_plan = Some(plan);
+            self.run.clear();
+            ui.touch();
+        }
+        if !exhibit {
+            self.parked_plan = None;
+        }
+    }
 }
 
 /// The pending object of type `index` is a building: its random use time is drawn (guest
@@ -53,6 +85,12 @@ impl App<'_> {
         let cat = self.renderer.catalogue();
         game.build.set_month(self.sim.calendar().date().month);
         let before = game.placing.pending.take();
+        game.placing.select_fence_plan(
+            game.build.tool().and_then(|ty| cat.types.get(ty)),
+            self.touch_fences,
+            self.frame.width as i32,
+            ui,
+        );
         let habits = |e: &Entity| habit(cat, e);
         let dirt = place::dirt(&game.world, game.terrain.types(), &habits);
         let (step, view) = (game.build.step(), game.camera.rotation);
@@ -81,6 +119,14 @@ impl App<'_> {
                 point,
             )
         };
+        if let Some(plan) = &game.placing.fence_plan {
+            game.build.end_drag();
+            game.selection = None;
+            game.placing.run = plan.preview(at);
+            place::afford(&mut game.placing.run, &game.money);
+            ui.touch();
+            return;
+        }
         game.placing.pending = game
             .build
             .tool()

@@ -47,6 +47,10 @@ cp LICENSE LICENSE-EXCEPTION "$app/"
 [ -z "${IDENTITY:-}" ] || cp target/THIRD-PARTY-NOTICES.txt "$app/"
 cp ios/PrivacyInfo.xcprivacy "$app/PrivacyInfo.xcprivacy"
 plutil -lint "$app/Info.plist" "$app/PrivacyInfo.xcprivacy" ios/RustyZoo.entitlements
+if [ "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = com.scowalt.rustyzoo ]; then
+  cp -R ios/Settings.bundle "$app/"
+  plutil -lint "$app/Settings.bundle/Root.plist"
+fi
 if [ -n "${IDENTITY:-}" ]; then
   [ "$kind" = device ] && [ -n "${PROFILE:-}" ] || { echo "IDENTITY needs the device build and PROFILE" >&2; exit 2; }
   cp "$PROFILE" "$app/embedded.mobileprovision"

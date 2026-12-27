@@ -233,6 +233,7 @@ pub struct App<'a> {
     active: bool,
     /// Whether the pointer is over the map view after the last pass (see [`App::cursor`]).
     on_map: bool,
+    touch_fences: bool,
     /// Whether it is over an editable text field.
     on_text: bool,
     /// Whether the last pass began a long operation: rotating or zooming a map, loading a game.
@@ -455,6 +456,7 @@ impl<'a> App<'a> {
             pointer: None,
             active: true,
             on_map: true,
+            touch_fences: false,
             on_text: false,
             busy: false,
             busy_hook: None,
@@ -770,6 +772,7 @@ use paint::{Between, Look, Painted, through_lens};
 pub use paint::{frame_hash, frame_hashes};
 #[cfg(test)]
 mod cheat_staff_tests;
+mod fence_plan;
 mod panel;
 mod pending;
 mod questions;
