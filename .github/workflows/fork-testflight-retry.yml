@@ -1,0 +1,53 @@
+name: TestFlight runner retry (fork)
+
+on:
+  workflow_run:
+    workflows: ['TestFlight (fork)']
+    types: [completed]
+    branches: [master]
+  pull_request:
+    paths:
+      - .github/workflows/fork-testflight.yml
+      - .github/workflows/fork-testflight-retry.yml
+      - fork/retry_testflight.py
+      - fork/test_retry_testflight.py
+
+permissions: {}
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request' && github.repository == 'scowalt/RustyZoo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s fork
+
+  retry:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.repository == 'scowalt/RustyZoo' &&
+      github.event.workflow_run.repository.full_name == github.repository &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/fork-testflight.yml' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event.workflow_run.event)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: fork-testflight-retry-${{ github.event.workflow_run.id }}
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - run: python3 -B fork/retry_testflight.py
+        env:
+          GH_TOKEN: ${{ github.token }}
