@@ -105,6 +105,7 @@ pub enum Command {
     Scroll(i32, i32),
     /// A direct view-pixel scroll (touch pan): pixels to shift the camera on each axis.
     Pan(i32, i32),
+    TouchFences(bool),
     /// The pointer is at this position in the window, or has left it (or the window is not
     /// active): the edge scroll of the interface pass reads it.
     Pointer(Option<(i32, i32)>),
@@ -198,6 +199,8 @@ impl fmt::Display for Command {
         match *self {
             Command::Scroll(x, y) => write!(f, "scroll {x} {y}"),
             Command::Pan(x, y) => write!(f, "pan {x} {y}"),
+            Command::TouchFences(true) => f.write_str("touch-fences"),
+            Command::TouchFences(false) => f.write_str("drag-fences"),
             Command::Pointer(Some((x, y))) => write!(f, "pointer {x} {y}"),
             Command::Pointer(None) => f.write_str("pointer none"),
             Command::Rotate(cw) => write!(f, "rotate {}", if cw { "cw" } else { "ccw" }),
@@ -300,6 +303,8 @@ impl FromStr for Command {
                 Command::Scroll(x, y)
             }
             ["pan", x, y] => Command::Pan(number(x)?, number(y)?),
+            ["phone-fences" | "touch-fences"] => Command::TouchFences(true),
+            ["drag-fences"] => Command::TouchFences(false),
             ["pointer", "none"] => Command::Pointer(None),
             ["pointer", x, y] => Command::Pointer(Some((number(x)?, number(y)?))),
             ["rotate", "cw"] => Command::Rotate(true),

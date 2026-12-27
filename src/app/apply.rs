@@ -37,6 +37,7 @@ impl App<'_> {
                 }
             }
             (Command::Quit, _) => self.quit = true,
+            (Command::TouchFences(on), _) => self.touch_fences = on,
             (Command::Shift(on), Some(game)) => game.view.set_shift(on),
             // Ctrl+B, Ctrl+F, Ctrl+V and Ctrl+P press the buttons of the main bar (input 10);
             // Ctrl+B is another key in the developer mode.
@@ -255,9 +256,25 @@ impl App<'_> {
     /// A mouse event. A press or release that belongs to the map view is logged with the tile it
     /// is on, and the terrain tool, if it is the map view's tool, acts on the mouse.
     fn mouse(&mut self, mouse: Mouse, listing: bool) {
+        if matches!(mouse, Mouse::Down | Mouse::Double) && self.fence_button() {
+            return;
+        }
         let on_map = self.ui.as_mut().is_some_and(|ui| ui.mouse(mouse)) && !listing;
         if matches!(mouse, Mouse::Down | Mouse::Double) {
             self.speed_tap();
+        }
+        if self
+            .game
+            .as_ref()
+            .is_some_and(|g| g.placing.fence_plan.is_some())
+        {
+            if on_map && matches!(mouse, Mouse::Down | Mouse::Double) {
+                self.fence_tap();
+                return;
+            }
+            if mouse == Mouse::Up {
+                return;
+            }
         }
         let game = &mut self.game;
         let phase = match mouse {

@@ -83,23 +83,37 @@ impl App<'_> {
         if moved || stale.is_some() {
             self.draw_map(moved, stale);
         }
+        let toolbar = self.fence_toolbar();
         let lensed = self.painted.filter(|p| p.look.lens.is_some());
         let camera = self.game.as_ref().map(|g| &g.camera);
         if let Some(ui) = &mut self.ui {
             let map = &self.map;
-            ui.paint(&mut self.frame, &mut |frame, rect| match (camera, lensed) {
+            let mut draw_map = |frame: &mut Framebuffer, rect| match (camera, lensed) {
                 (Some(camera), Some(held)) => through_lens(frame, rect, camera, map, held.at),
                 (Some(_), None) => copy_rect(frame, map, rect),
                 (None, _) => {}
-            });
+            };
+            ui.paint(&mut self.frame, &mut draw_map);
             // The cost of the pending object or of the brush, next to the pointer (placing 4.5,
             // terrain editing 7.3).
-            if let Some(amount) = self.game.as_ref().and_then(Game::cost) {
+            if let Some(amount) = self
+                .game
+                .as_ref()
+                .filter(|g| g.placing.fence_plan.is_none())
+                .and_then(Game::cost)
+            {
                 let text = place::cost_text(ui.string(SYMBOL), amount);
                 ui.pointer_text(&mut self.frame, &to_cp1252(&text), COST_OFFSET);
             }
             if self.timers.speed.developer() {
                 ui.corner_text(&mut self.frame, b"developer mode");
+            }
+            if let Some(bar) = toolbar {
+                draw_map(
+                    &mut self.frame,
+                    (bar.left, bar.top, bar.width(), bar.bottom - bar.top),
+                );
+                self.paint_fence_plan(bar);
             }
         } else if let (Some(camera), Some(held)) = (camera, lensed) {
             let window = (0, 0, self.frame.width as i32, self.frame.height as i32);

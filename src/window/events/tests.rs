@@ -462,6 +462,59 @@ fn palm(kind: u8, id: u64, x: f32, ms: u64) -> Event {
 }
 
 #[test]
+fn ipad_fences_follow_the_press_not_hover_synthetic_mouse_or_palm_events() {
+    let mut state = State {
+        ipad_fences: Some(false),
+        ..pen_state()
+    };
+    let mut commands = Vec::new();
+    let click = |which| Event::MouseButtonDown {
+        timestamp: 0,
+        window_id: 1,
+        which,
+        mouse_btn: MouseButton::Left,
+        clicks: 1,
+        x: 9.0,
+        y: 8.0,
+    };
+    for event in [
+        palm(0, 1, 0.5, 10),
+        click(touch::MOUSE_ID),
+        palm(2, 1, 0.5, 40),
+        pen(1, 22.0, 33.0, 50),
+        click(2),
+        palm(0, 2, 0.7, 800),
+        pen(0, 10.0, 15.0, 850),
+        palm(0, 3, 0.6, 900),
+    ] {
+        state.note(event, &mut commands);
+    }
+    state
+        .mouse_commands(|(x, y)| Ok::<_, ()>((x as i32, y as i32)), &mut commands)
+        .unwrap();
+    assert_eq!(
+        commands,
+        [
+            Command::TouchFences(true),
+            Command::Mouse(Mouse::Move(100, 50)),
+            Command::Mouse(Mouse::Move(100, 50)),
+            Command::Mouse(Mouse::Move(100, 50)),
+            Command::Mouse(Mouse::Down),
+            Command::Mouse(Mouse::Move(100, 50)),
+            Command::Mouse(Mouse::Up),
+            Command::Mouse(Mouse::Move(22, 33)),
+            Command::TouchFences(false),
+            Command::Mouse(Mouse::Move(9, 8)),
+            Command::Mouse(Mouse::Down),
+            Command::TouchFences(true),
+            Command::Mouse(Mouse::Move(140, 50)),
+            Command::TouchFences(false),
+            Command::Mouse(Mouse::Move(10, 15)),
+        ]
+    );
+}
+
+#[test]
 fn the_pencil_taps_holds_and_drags_at_its_point() {
     let mut state = pen_state();
     let mut commands = Vec::new();

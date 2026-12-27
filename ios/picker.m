@@ -6,6 +6,20 @@
 #import <os/log.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+static BOOL tapToBuildExhibitFences(UIUserInterfaceIdiom idiom) {
+    return UIDevice.currentDevice.userInterfaceIdiom == idiom &&
+           [NSBundle.mainBundle URLForResource:@"Settings" withExtension:@"bundle"] != nil &&
+           [NSUserDefaults.standardUserDefaults boolForKey:@"TapToBuildExhibitFences"];
+}
+
+int rz_is_phone(void) {
+    return tapToBuildExhibitFences(UIUserInterfaceIdiomPhone);
+}
+
+int rz_is_pad(void) {
+    return tapToBuildExhibitFences(UIUserInterfaceIdiomPad);
+}
+
 extern void rustyzoo_ios_picked(const char *path);
 
 @interface RZPickerDelegate : NSObject <UIDocumentPickerDelegate>

@@ -2066,6 +2066,321 @@ fn a_game_opened_before_its_interface_names_its_units_with_the_type_texts() {
     assert_eq!(names.get(&6208).map(String::as_str), Some("Pen"));
 }
 
+fn phone_fence_app<'a>(vfs: &'a Vfs, catalogue: &'a Catalogue, name: &str) -> App<'a> {
+    let mut zoo = map();
+    zoo.view.scroll = (1088, -300);
+    let mut app = App::new(
+        MapRenderer::new(vfs, catalogue),
+        zoo,
+        Settings::default(),
+        Timers::new(66, 16, 200),
+        (1280, 600),
+    )
+    .unwrap();
+    let mut ui = name_interface(name);
+    ui.resize(1280, 600);
+    ui.set_string(6208, "Pen".into());
+    app.set_interface(ui);
+    app.set_money(Money {
+        cash: 50_000.0,
+        ..Money::default()
+    });
+    app.pass(0, &[]);
+    app.game.as_mut().unwrap().build.hold(0);
+    app.aim(false);
+    assert_eq!(app.finger_target(), crate::touch::Target::Tool);
+    app.pass(1, &["phone-fences".parse().unwrap()]);
+    app.aim(false);
+    assert_eq!(app.finger_target(), crate::touch::Target::Map);
+    app
+}
+
+fn phone_taps(mut now: u64) -> impl FnMut(&mut App, (i32, i32)) {
+    move |app: &mut App, (x, y)| {
+        now += 20;
+        app.pass(
+            now,
+            &[
+                Command::Mouse(Mouse::Move(x, y)),
+                Command::Mouse(Mouse::Down),
+                Command::Mouse(Mouse::Up),
+            ],
+        );
+    }
+}
+
+#[test]
+fn ipad_fences_pointer_click_on_the_visible_build_button_buys_the_draft() {
+    let install = cache_install_with("ipad-build", frame_file(), &[]);
+    let vfs = Vfs::open(&install.0).unwrap();
+    let catalogue = exhibit_catalogue("");
+    let mut app = phone_fence_app(&vfs, &catalogue, "ipad-build");
+    let camera = app.camera().unwrap().clone();
+    let mut tap = phone_taps(0);
+    tap(&mut app, world_point(&camera, 24 * 64, 24 * 64));
+    tap(&mut app, world_point(&camera, 30 * 64, 24 * 64));
+    app.pass(
+        60,
+        &[
+            Command::TouchFences(false),
+            Command::Mouse(Mouse::Move(1232, 48)),
+            Command::Mouse(Mouse::Down),
+            Command::Mouse(Mouse::Up),
+        ],
+    );
+    assert_eq!(app.game.as_ref().unwrap().world.zoo.entities.len(), 6);
+    assert_eq!(app.game.as_ref().unwrap().money.cash, 49_250.0);
+}
+
+#[test]
+fn ipad_fences_buy_only_the_pointer_drag_and_resume_the_touch_draft() {
+    let install = cache_install_with("ipad-fences", frame_file(), &[]);
+    let vfs = Vfs::open(&install.0).unwrap();
+    let catalogue = exhibit_catalogue("");
+    let mut app = phone_fence_app(&vfs, &catalogue, "ipad-fences");
+    let camera = app.camera().unwrap().clone();
+    let mut tap = phone_taps(0);
+    tap(&mut app, world_point(&camera, 24 * 64, 24 * 64));
+    tap(&mut app, world_point(&camera, 30 * 64, 24 * 64));
+    let at = |tx| {
+        let (x, y) = world_point(&camera, tx * 64 + 32, 27 * 64 + 12);
+        Command::Mouse(Mouse::Move(x, y))
+    };
+    app.pass(
+        60,
+        &[
+            "drag-fences".parse().unwrap(),
+            at(24),
+            Command::Mouse(Mouse::Down),
+            at(26),
+        ],
+    );
+    assert_eq!(app.finger_target(), crate::touch::Target::Tool);
+    assert_eq!(app.game.as_ref().unwrap().money.cash, 50_000.0);
+    app.pass(80, &[Command::Mouse(Mouse::Up)]);
+    assert_eq!(app.game.as_ref().unwrap().world.zoo.entities.len(), 3);
+    app.pass(100, &["touch-fences".parse().unwrap(), at(26)]);
+    assert_eq!(app.finger_target(), crate::touch::Target::Map);
+    assert_eq!(app.game.as_ref().unwrap().cost(), Some(-750));
+    assert_eq!(app.game.as_ref().unwrap().money.cash, 49_625.0);
+    phone_taps(100)(&mut app, (1232, 48));
+    assert_eq!(app.game.as_ref().unwrap().world.zoo.entities.len(), 9);
+    assert_eq!(app.game.as_ref().unwrap().money.cash, 48_875.0);
+}
+
+#[test]
+fn phone_fence_build_lights_up_only_for_a_valid_wall_and_floats_above_the_map() {
+    let install = cache_install_with("fence-toolbar", frame_file(), &[]);
+    let vfs = Vfs::open(&install.0).unwrap();
+    let catalogue = exhibit_catalogue("");
+    let mut app = phone_fence_app(&vfs, &catalogue, "fence-toolbar");
+    let camera = app.camera().unwrap().clone();
+    let mut tap = phone_taps(0);
+    let pixel = |frame: &Framebuffer, x: usize, y: usize| {
+        let i = (y * frame.width as usize + x) * 4;
+        [frame.pixels[i], frame.pixels[i + 1], frame.pixels[i + 2]]
+    };
+    let gold = [255, 211, 70];
+    tap(&mut app, world_point(&camera, 24 * 64, 24 * 64));
+    app.paint();
+    assert_ne!(pixel(app.frame(), 1232, 25), gold);
+    tap(&mut app, world_point(&camera, 30 * 64, 24 * 64));
+    app.paint();
+    assert_eq!(pixel(app.frame(), 1232, 25), gold);
+    assert_eq!(pixel(app.frame(), 1190, 14), pixel(&app.map, 1190, 14));
+    tap(&mut app, (1190, 14));
+    assert_eq!(app.game.as_ref().unwrap().cost(), Some(-750));
+    tap(&mut app, (1232, 25));
+    app.paint();
+    assert_ne!(pixel(app.frame(), 1232, 25), gold);
+    assert_eq!(app.game.as_ref().unwrap().money.cash, 49_250.0);
+}
+
+#[test]
+fn phone_fence_can_buy_one_panel_and_clear_the_continuation_without_selling_it() {
+    let install = cache_install_with("single-wall", frame_file(), &[]);
+    let vfs = Vfs::open(&install.0).unwrap();
+    let catalogue = exhibit_catalogue("");
+    let mut app = phone_fence_app(&vfs, &catalogue, "single-wall");
+    let camera = app.camera().unwrap().clone();
+    let post = |x, y| world_point(&camera, x * 64, y * 64);
+    let mut tap = phone_taps(0);
+    tap(&mut app, post(24, 24));
+    tap(&mut app, post(25, 24));
+    tap(&mut app, (1232, 48));
+    tap(&mut app, (1120, 48));
+    tap(&mut app, post(30, 30));
+    let game = app.game.as_ref().unwrap();
+    assert_eq!(game.world.zoo.entities.len(), 1);
+    assert_eq!(game.money.cash, 49_875.0);
+    assert!(game.placing.run.is_empty());
+    assert!(!app.paused());
+}
+
+#[test]
+fn phone_fence_mixes_styles_in_one_draft_or_across_an_open_purchase() {
+    let install = cache_install_with("mixed-walls", frame_file(), &[]);
+    let vfs = Vfs::open(&install.0).unwrap();
+    let mut catalogue = exhibit_catalogue("");
+    for mut ty in exhibit_catalogue("").types {
+        ty.type_name = b"glass".to_vec();
+        ty.config = Some(std::sync::Arc::new(
+            Config::parse(
+                b"[HabitatFence]\ncHeight=1\n[Characteristics/Integers]\ncPurchaseCost=150\n",
+            )
+            .unwrap(),
+        ));
+        catalogue.push(ty);
+    }
+    for buy_open in [false, true] {
+        let mut app = phone_fence_app(&vfs, &catalogue, "mixed-walls");
+        let mut tap = phone_taps(0);
+        let camera = app.camera().unwrap().clone();
+        let post = |x, y| world_point(&camera, x * 64, y * 64);
+        tap(&mut app, post(24, 24));
+        tap(&mut app, (1232, 48));
+        assert_eq!(app.game.as_ref().unwrap().cost(), None);
+        tap(&mut app, post(30, 24));
+        tap(&mut app, (968, 48));
+        let game = app.game.as_ref().unwrap();
+        assert!(game.placing.run.iter().all(|p| p.facing == 4));
+        tap(&mut app, (968, 48));
+        tap(&mut app, post(30, 30));
+        if buy_open {
+            tap(&mut app, (1232, 48));
+            let game = app.game.as_ref().unwrap();
+            assert_eq!(game.money.cash, 48_500.0);
+            assert_eq!(game.world.zoo.entities.len(), 12);
+            assert!(game.world.exhibits().get(1).is_none());
+            assert!(game.placing.run.is_empty());
+            assert!(!app.paused());
+        }
+        app.game.as_mut().unwrap().build.hold(2);
+        app.aim(false);
+        tap(&mut app, post(24, 30));
+        let iron = if buy_open { 0 } else { 12 };
+        let game = app.game.as_ref().unwrap();
+        assert_eq!(game.cost(), Some(-900 - iron * 125));
+        tap(&mut app, (1060, 48));
+        assert_eq!(app.game.as_ref().unwrap().placing.run.len(), iron as usize);
+        tap(&mut app, post(24, 30));
+        tap(&mut app, post(24, 24));
+        let game = app.game.as_ref().unwrap();
+        assert_eq!(game.cost(), Some(-1800 - iron * 125));
+        assert_eq!(game.placing.run.iter().filter(|p| p.ty == 2).count(), 12);
+        tap(&mut app, (1232, 48));
+        let game = app.game.as_ref().unwrap();
+        assert_eq!(game.money.cash, 46_700.0);
+        assert_eq!(game.world.zoo.entities.len(), 24);
+        assert_eq!(
+            game.world
+                .zoo
+                .entities
+                .iter()
+                .filter(|e| e.type_name == "glass")
+                .count(),
+            12
+        );
+        assert_eq!(game.world.exhibits().get(1).unwrap().tiles, 36);
+        assert!(app.paused());
+        app.pass(500, &[Command::Key(Key::Enter, false, false)]);
+        assert!(app.game.as_ref().unwrap().world.gate_slot(1).is_some());
+        let mut tap = phone_taps(500);
+        tap(&mut app, post(32, 30));
+        assert!(app.game.as_ref().unwrap().placing.run.is_empty());
+    }
+}
+
+#[test]
+fn phone_fence_turns_are_a_draft_until_build_names_and_gates_the_exhibit() {
+    let install = cache_install_with("phone-fence", frame_file(), &[]);
+    let vfs = Vfs::open(&install.0).unwrap();
+    let mut catalogue = exhibit_catalogue("");
+    catalogue.push(fence_catalogue().types.remove(0));
+    let mut app = phone_fence_app(&vfs, &catalogue, "phone-fence");
+    let mut tap = phone_taps(0);
+    let corner = |app: &mut App, x, y| world_point(app.camera().unwrap(), 64 * x, 64 * y);
+    let mut turn = |app: &mut App, x, y| {
+        let at = corner(app, x, y);
+        tap(app, at)
+    };
+    turn(&mut app, 24, 24);
+    turn(&mut app, 30, 25);
+    assert_eq!(app.game.as_ref().unwrap().cost(), Some(-750));
+    turn(&mut app, 30, 30);
+    turn(&mut app, 24, 24);
+    assert_eq!(app.game.as_ref().unwrap().cost(), Some(-3000));
+    app.game.as_mut().unwrap().money.cash = 2999.0;
+    tap(&mut app, (1200, 48));
+    assert!(app.game.as_ref().unwrap().world.zoo.entities.is_empty());
+    app.game.as_mut().unwrap().money.cash = 50_000.0;
+    tap(&mut app, (1060, 48));
+    assert_eq!(app.game.as_ref().unwrap().cost(), Some(-1500));
+    assert!(app.game.as_ref().unwrap().world.zoo.entities.is_empty());
+    tap(&mut app, (1120, 48));
+    assert_eq!(app.game.as_ref().unwrap().cost(), None);
+    let outline = [
+        (24, 24),
+        (30, 24),
+        (30, 27),
+        (27, 27),
+        (27, 30),
+        (24, 30),
+        (24, 24),
+    ];
+    for (x, y) in outline {
+        let at = corner(&mut app, x, y);
+        tap(&mut app, at);
+    }
+    let inward = app.game.as_ref().unwrap().placing.run.clone();
+    assert_eq!(inward.len(), 24);
+    assert_eq!((inward[0].tile, inward[0].facing), ((24, 24), 0));
+    tap(&mut app, (968, 48));
+    let game = app.game.as_ref().unwrap();
+    let outward = &game.placing.run;
+    assert_eq!(outward.len(), inward.len());
+    for (a, b) in inward.iter().zip(outward) {
+        let tile = game.world.tile_index(a.tile.0, a.tile.1).unwrap();
+        assert_eq!(
+            game.world.neighbour(tile, a.facing as usize),
+            game.world.tile_index(b.tile.0, b.tile.1)
+        );
+        assert_eq!(b.facing, (a.facing + 4) % 8);
+    }
+    assert_eq!(game.cost(), Some(-3000));
+    tap(&mut app, (968, 48));
+    assert_eq!(app.game.as_ref().unwrap().placing.run, inward);
+    tap(&mut app, (968, 48));
+    assert_eq!(app.game.as_ref().unwrap().money.cash, 50_000.0);
+    tap(&mut app, (1232, 48));
+    let game = app.game.as_ref().unwrap();
+    assert_eq!(game.money.cash, 47_000.0);
+    assert_eq!(game.world.exhibits().get(1).unwrap().tiles, 27);
+    assert!(app.paused());
+    app.pass(500, &[Command::Key(Key::Enter, false, false)]);
+    assert!(app.game.as_ref().unwrap().world.gate_slot(1).is_some());
+    let mut tap = phone_taps(500);
+    for (x, y) in outline.into_iter().rev() {
+        let at = corner(&mut app, x, y);
+        tap(&mut app, at);
+    }
+    assert_eq!(app.game.as_ref().unwrap().cost(), Some(-3000));
+    tap(&mut app, (968, 48));
+    let game = app.game.as_ref().unwrap();
+    let gate = game.world.gate_slot(1).unwrap();
+    for panel in &game.placing.run {
+        let tile = game.world.tile_index(panel.tile.0, panel.tile.1).unwrap();
+        let replaces_gate = (tile, panel.facing as usize) == gate;
+        assert_eq!(panel.price, if replaces_gate { 125.0 } else { 0.0 });
+    }
+    assert_eq!(game.cost(), Some(-125));
+    assert_eq!(game.money.cash, 47_000.0);
+    app.game.as_mut().unwrap().build.hold(2);
+    app.aim(false);
+    assert!(app.game.as_ref().unwrap().placing.fence_plan.is_none());
+    assert_eq!(app.finger_target(), crate::touch::Target::Tool);
+}
+
 #[test]
 fn a_closed_tile_is_an_exhibit_the_player_names_in_a_dialog() {
     let install = cache_install_with("app-exhibit", frame_file(), &[]);
