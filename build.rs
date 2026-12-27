@@ -41,9 +41,11 @@ fn main() {
     .unwrap();
     // The folder picker of the iOS build (SDL has no dialog there), in Objective-C.
     println!("cargo:rerun-if-changed=ios/picker.m");
+    println!("cargo:rerun-if-changed=ios/experiments.m");
     if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "ios") {
         cc::Build::new()
             .file("ios/picker.m")
+            .file("ios/experiments.m")
             .flag("-fobjc-arc")
             .compile("picker");
         for framework in ["UIKit", "UniformTypeIdentifiers", "Foundation"] {

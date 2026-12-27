@@ -329,6 +329,15 @@ impl App<'_> {
         }
     }
 
+    pub fn game_options_visible(&self) -> bool {
+        self.game.is_some()
+            && self.options.shown
+            && !self.modal()
+            && !self.help_shown()
+            && !self.report_wanted
+            && !self.quit
+    }
+
     /// The window shown or hidden since the last look (16.1), and a change of mode or display.
     pub(super) fn options_pass(&mut self) {
         self.options_start();

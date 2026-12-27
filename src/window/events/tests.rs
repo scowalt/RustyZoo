@@ -462,6 +462,35 @@ fn palm(kind: u8, id: u64, x: f32, ms: u64) -> Event {
 }
 
 #[test]
+fn tap_to_build_switches_the_phone_immediately_and_ipad_on_the_next_press() {
+    let mut state = pen_state();
+    let mut commands = Vec::new();
+    state.tap_to_build(false, true, &mut commands);
+    state.tap_to_build(false, false, &mut commands);
+    assert_eq!(
+        commands,
+        [Command::TouchFences(true), Command::TouchFences(false)]
+    );
+    commands.clear();
+    state.tap_to_build(true, true, &mut commands);
+    assert!(commands.is_empty());
+    state.note(palm(0, 1, 0.5, 10), &mut commands);
+    state
+        .mouse_commands(|_| Ok::<_, ()>((100, 50)), &mut commands)
+        .unwrap();
+    assert_eq!(commands[0], Command::TouchFences(true));
+    commands.clear();
+    state.note(palm(2, 1, 0.5, 40), &mut commands);
+    state.note(palm(0, 2, 0.5, 80), &mut commands);
+    state.tap_to_build(true, false, &mut commands);
+    state
+        .mouse_commands(|_| Ok::<_, ()>((100, 50)), &mut commands)
+        .unwrap();
+    assert_eq!(commands[0], Command::TouchFences(false));
+    assert!(!commands.contains(&Command::TouchFences(true)));
+}
+
+#[test]
 fn ipad_fences_follow_the_press_not_hover_synthetic_mouse_or_palm_events() {
     let mut state = State {
         ipad_fences: Some(false),

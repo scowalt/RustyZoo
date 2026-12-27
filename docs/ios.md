@@ -55,9 +55,11 @@ The iOS app and the Mac App Store build (feature `store`) can sign the player in
 
 ### Tap to build exhibit fences
 
-In Scott's TestFlight builds for iPhone and iPad, drag to build as usual or try the corner planner. In the Settings app, open **RustyZoo** and turn on **Tap to Build Exhibit Fences** under **Experiments**. The switch is off by default. Quit and relaunch RustyZoo after changing it.
+In Scott's TestFlight builds for iPhone and iPad, open **Game Options** in your zoo. Tap **Experiments**, turn on **Tap to Build Exhibit Fences**, then tap **Done**. The switch is off by default. Changes take effect immediately. The same switch is in the Settings app under **RustyZoo**.
 
 Select an exhibit fence and tap each corner with a finger. Drag to pan. Tap the gold post to close a loop, or leave the wall open. The paired arrows flip the panels, the curved arrow undoes a corner, and the trash can clears the draft. Check the price and tap the gold checkmark to buy.
+
+Opening **Game Options** leaves your draft unpaid. To resume it, turn the switch back on if needed and select an exhibit fence again. Cancelling the tool or choosing a different kind of tool clears the draft.
 
 Decorative fences and tank walls still use dragging. On iPad, a mouse, trackpad, Apple Pencil, or controller can still drag to build. Touch the map with a finger to resume your draft.
 
