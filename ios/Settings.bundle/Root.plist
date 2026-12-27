@@ -10,7 +10,7 @@
 			<key>Title</key>
 			<string>Experiments</string>
 			<key>FooterText</key>
-			<string>Quit and relaunch RustyZoo after changing this setting.</string>
+			<string>You can also change this in Game Options under Experiments.</string>
 		</dict>
 		<dict>
 			<key>Type</key>

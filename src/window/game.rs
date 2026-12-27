@@ -42,6 +42,9 @@ use super::{
 use crate::CliError;
 use crate::boot::{Boot, Booted};
 
+#[cfg(target_os = "ios")]
+mod experiments;
+
 /// Whether a turn may block, for the next event or timer. The browser's turns may not.
 const BLOCKS: bool = !cfg!(target_os = "emscripten");
 
@@ -166,6 +169,8 @@ struct Play<'v> {
     app: App<'v>,
     state: State,
     typing: Typing,
+    #[cfg(target_os = "ios")]
+    experiments: Option<experiments::Experiments>,
     seen_alternate: Rc<Cell<bool>>,
     start: u64,
     shown: bool,
@@ -207,15 +212,6 @@ impl<'v> Game<'v> {
         let scripted = !flags.script.is_empty();
         let script = take(&mut flags.script).into_iter().peekable();
         let mut commands = Vec::new();
-        #[cfg(target_os = "ios")]
-        if !scripted {
-            unsafe extern "C" {
-                fn rz_is_phone() -> i32;
-            }
-            if unsafe { rz_is_phone() } != 0 {
-                commands.push(Command::TouchFences(true));
-            }
-        }
         // The ini file starts the game in full screen; the camera is told before the first pass, so
         // it applies the zoom limit of a full screen to the stored zoom (camera 4.2, 8.3). The mode
         // is not written back: it is what the settings already say.
@@ -409,13 +405,6 @@ impl<'v> Shell<'v> {
             scripted: self.scripted,
             pad: self.pad.take(),
             pen: own_pen(),
-            #[cfg(target_os = "ios")]
-            ipad_fences: {
-                unsafe extern "C" {
-                    fn rz_is_pad() -> i32;
-                }
-                (!self.scripted && unsafe { rz_is_pad() } != 0).then_some(false)
-            },
             // The browser tells no position before the first event of a mouse.
             no_mouse: cfg!(target_os = "emscripten"),
             ..State::default()
@@ -436,6 +425,12 @@ impl<'v> Shell<'v> {
             app,
             state,
             typing,
+            #[cfg(target_os = "ios")]
+            experiments: if self.scripted {
+                None
+            } else {
+                experiments::Experiments::new(&self.screen)
+            },
             seen_alternate,
             start: 0,
             shown: false,
@@ -510,6 +505,10 @@ impl Play<'_> {
         }
         let state = &mut self.state;
         take_events(pump, state, (screen, sdl), commands);
+        #[cfg(target_os = "ios")]
+        if let Some(experiments) = &mut self.experiments {
+            experiments.poll(state, commands);
+        }
         // A saved game that the system asks to open (the intro or the launcher may have noted it).
         if let Some(path) = crate::opened::take().filter(|_| !scripted) {
             commands.push(Command::Open(Box::leak(path.into_boxed_str())));
@@ -578,6 +577,10 @@ impl Play<'_> {
             texture.update(None, &self.app.frame().pixels, size.0 as usize * 4)?;
         }
         commands.clear();
+        #[cfg(target_os = "ios")]
+        if let Some(experiments) = &mut self.experiments {
+            experiments.show(self.app.game_options_visible(), screen);
+        }
         self.typing
             .follow(screen, &mut self.app, take(&mut state.keyboard_hidden));
         #[cfg(not(target_os = "emscripten"))]
