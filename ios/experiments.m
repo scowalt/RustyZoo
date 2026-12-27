@@ -3,169 +3,136 @@
 
 static NSString *const tapFences = @"TapToBuildExhibitFences";
 
-@interface RZExperiments : NSObject {
-    __weak UIWindow *_window;
-    UIButton *_entry;
-    UIView *_panel;
-    UILabel *_title;
-    UIButton *_done;
-    UIView *_divider;
-    UIControl *_row;
-    UILabel *_label;
-    UISwitch *_toggle;
-    UILabel *_help;
-@public
-    bool enabled;
+typedef struct {
+    const unsigned char *bytes;
+    size_t len;
+} RZText;
+
+typedef struct {
+    int button;
+    int x, y, w, h;
+    RZText identifier, label, help;
+    bool on;
+} RZControl;
+
+static NSString *string(RZText text) {
+    return [[NSString alloc] initWithBytes:text.bytes length:text.len encoding:NSUTF8StringEncoding];
+}
+
+@class RZExperiments;
+
+@interface RZExperimentButton : UIAccessibilityElement
+@property(nonatomic, weak) RZExperiments *owner;
+@property(nonatomic) int button;
+@end
+
+@interface RZExperiments : NSObject
+@property(nonatomic, weak) UIView *view;
+@property(nonatomic, copy) NSArray *previous;
+@property(nonatomic, copy) NSArray<RZExperimentButton *> *buttons;
+@property(nonatomic) int pending;
+@end
+
+@implementation RZExperimentButton
+- (BOOL)accessibilityActivate {
+    RZExperiments *owner = self.owner;
+    if (owner.pending || ![owner.buttons containsObject:self]) return NO;
+    owner.pending = self.button;
+    return YES;
 }
 @end
 
-static void style(UIView *view, CGFloat radius, CGFloat opacity) {
-    view.backgroundColor = [UIColor colorWithRed:0.078 green:0.133 blue:0.106 alpha:opacity];
-    view.layer.cornerRadius = radius;
-    view.layer.borderWidth = 1;
-    view.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.22].CGColor;
-}
-
-static UILabel *label(NSString *text, CGFloat size, UIFontWeight weight) {
-    UILabel *label = [UILabel new];
-    label.text = text;
-    label.font = [UIFont systemFontOfSize:size weight:weight];
-    label.textColor = UIColor.whiteColor;
-    label.adjustsFontSizeToFitWidth = YES;
-    label.minimumScaleFactor = 0.75;
-    return label;
-}
-
 @implementation RZExperiments
-- (instancetype)initWithWindow:(UIWindow *)window {
-    self = [super init];
-    if (!self) return nil;
-    _window = window;
-    UIColor *gold = [UIColor colorWithRed:1 green:0.855 blue:0.333 alpha:1];
-    UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
-    config.title = @"Experiments";
-    config.baseForegroundColor = UIColor.whiteColor;
-    UIImage *flask = [UIImage systemImageNamed:@"flask"] ?: [UIImage systemImageNamed:@"testtube.2"];
-    config.image = [flask imageWithTintColor:gold renderingMode:UIImageRenderingModeAlwaysOriginal];
-    config.imagePadding = 7;
-    _entry = [UIButton buttonWithConfiguration:config primaryAction:nil];
-    [_entry addTarget:self action:@selector(open) forControlEvents:UIControlEventTouchUpInside];
-    style(_entry, 22, 0.86);
-
-    _panel = [UIView new];
-    style(_panel, 22, 0.94);
-    _panel.hidden = YES;
-    _title = label(@"Experiments", 20, UIFontWeightBold);
-    _title.accessibilityTraits |= UIAccessibilityTraitHeader;
-    [_panel addSubview:_title];
-    _done = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_done setTitle:@"Done" forState:UIControlStateNormal];
-    _done.tintColor = gold;
-    _done.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
-    [_done addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
-    [_panel addSubview:_done];
-    _divider = [UIView new];
-    _divider.backgroundColor = [UIColor colorWithWhite:1 alpha:0.2];
-    [_panel addSubview:_divider];
-    _row = [UIControl new];
-    _row.isAccessibilityElement = NO;
-    [_row addTarget:self action:@selector(toggleRow) forControlEvents:UIControlEventTouchUpInside];
-    [_panel addSubview:_row];
-    _label = label(@"Tap to Build Exhibit Fences", 16, UIFontWeightSemibold);
-    _label.isAccessibilityElement = NO;
-    [_row addSubview:_label];
-    _toggle = [UISwitch new];
-    _toggle.accessibilityLabel = _label.text;
-    [_toggle addTarget:self action:@selector(save) forControlEvents:UIControlEventValueChanged];
-    [_row addSubview:_toggle];
-    _help = label(@"Tap each corner to plan a fence.\nCheck the price before you build.", 15, UIFontWeightRegular);
-    _help.textColor = [UIColor colorWithWhite:0.86 alpha:1];
-    _help.numberOfLines = 2;
-    [_panel addSubview:_help];
-    _panel.accessibilityElements = @[_title, _done, _toggle, _help];
-    [self refresh:nil];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refresh:)
-        name:UIApplicationDidBecomeActiveNotification object:nil];
-    return self;
-}
-
-- (void)refresh:(NSNotification *)notification {
-    enabled = [NSUserDefaults.standardUserDefaults boolForKey:tapFences];
-    _toggle.on = enabled;
-}
-
-- (void)save {
-    enabled = _toggle.on;
-    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:tapFences];
-}
-
-- (void)toggleRow {
-    [_toggle setOn:!_toggle.on animated:YES];
-    [self save];
-}
-
-- (void)open {
-    _panel.hidden = NO;
-    UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, _toggle);
-}
-
-- (void)close {
-    _panel.hidden = YES;
-    UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, _entry);
-}
-
-- (void)showInRect:(CGRect)game {
-    if (CGRectIsEmpty(game)) {
-        _panel.hidden = YES;
-        [_panel removeFromSuperview];
-        [_entry removeFromSuperview];
-        return;
+- (void)show:(const RZControl *)controls count:(size_t)count {
+    BOOL changed = count != _buttons.count;
+    for (size_t i = 0; !changed && i < count; ++i) {
+        changed = _buttons[i].button != controls[i].button;
     }
-    if (!_entry.superview) {
-        [_window addSubview:_entry];
-        [_window addSubview:_panel];
+    UIView *view = _view;
+    if (changed) {
+        _pending = 0;
+        if (!_buttons.count) _previous = view.accessibilityElements;
+        NSMutableArray *buttons = [NSMutableArray array];
+        for (size_t i = 0; i < count; ++i) {
+            RZControl c = controls[i];
+            RZExperimentButton *button = [[RZExperimentButton alloc] initWithAccessibilityContainer:view];
+            button.owner = self;
+            button.button = c.button;
+            button.isAccessibilityElement = YES;
+            button.accessibilityIdentifier = string(c.identifier);
+            button.accessibilityLabel = string(c.label);
+            button.accessibilityTraits = UIAccessibilityTraitButton;
+            if (c.help.len) {
+                button.accessibilityHint = string(c.help);
+                if (@available(iOS 17.0, *)) button.accessibilityTraits |= UIAccessibilityTraitToggleButton;
+            }
+            [buttons addObject:button];
+        }
+        _buttons = buttons;
     }
-    CGFloat right = CGRectGetMaxX(game) - round(game.size.width * 0.03);
-    CGFloat top = CGRectGetMinY(game) + round(game.size.height * 0.086);
-    CGFloat width = MIN(380, floor(game.size.width * 0.68));
-    CGFloat y = MAX(top + 54, CGRectGetMinY(game) + round(game.size.height * 0.25));
-    _entry.frame = CGRectMake(right - 164, top, 164, 44);
-    _panel.frame = CGRectMake(right - width, y, width, 154);
-    _title.frame = CGRectMake(16, 4, width - 96, 46);
-    _done.frame = CGRectMake(width - 72, 4, 64, 46);
-    _divider.frame = CGRectMake(16, 50, width - 32, 1);
-    _row.frame = CGRectMake(16, 51, width - 32, 48);
-    [_toggle sizeToFit];
-    _toggle.center = CGPointMake(_row.bounds.size.width - _toggle.bounds.size.width / 2, 24);
-    _label.frame = CGRectMake(0, 0, CGRectGetMinX(_toggle.frame) - 8, 48);
-    _help.frame = CGRectMake(16, 99, width - 32, 40);
-}
-
-- (void)dealloc {
-    [_panel removeFromSuperview];
-    [_entry removeFromSuperview];
+    for (size_t i = 0; i < count; ++i) {
+        RZControl c = controls[i];
+        RZExperimentButton *button = _buttons[i];
+        CGRect frame = [view convertRect:CGRectMake(c.x, c.y, c.w, c.h) fromView:view.window];
+        if (!CGRectEqualToRect(frame, button.accessibilityFrameInContainerSpace)) {
+            button.accessibilityFrameInContainerSpace = frame;
+        }
+        if (c.help.len) {
+            NSString *value;
+            if (@available(iOS 17.0, *)) value = c.on ? @"1" : @"0";
+            else value = c.on ? @"On" : @"Off";
+            if (![value isEqualToString:button.accessibilityValue]) {
+                button.accessibilityValue = value;
+                if (!changed && button.accessibilityElementIsFocused) {
+                    UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, button);
+                }
+            }
+        }
+    }
+    if (changed) {
+        if (count) {
+            NSArray *others = _previous ?: view.subviews;
+            view.accessibilityElements = [others arrayByAddingObjectsFromArray:_buttons];
+        } else {
+            view.accessibilityElements = _previous;
+            _previous = nil;
+        }
+        UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, _buttons.firstObject);
+    }
 }
 @end
 
 void *rz_experiments_new(void *window, bool *ipad) {
     UIUserInterfaceIdiom idiom = UIDevice.currentDevice.userInterfaceIdiom;
-    if (!window || (idiom != UIUserInterfaceIdiomPhone && idiom != UIUserInterfaceIdiomPad) ||
-        NSProcessInfo.processInfo.isiOSAppOnMac ||
-        ![NSBundle.mainBundle URLForResource:@"Settings" withExtension:@"bundle"]) {
-        return NULL;
-    }
     *ipad = idiom == UIUserInterfaceIdiomPad;
-    return (__bridge_retained void *)[[RZExperiments alloc] initWithWindow:(__bridge UIWindow *)window];
+    if (!window || (!*ipad && idiom != UIUserInterfaceIdiomPhone) ||
+        NSProcessInfo.processInfo.isiOSAppOnMac ||
+        ![NSBundle.mainBundle URLForResource:@"Settings" withExtension:@"bundle"]) return NULL;
+    RZExperiments *owner = [RZExperiments new];
+    owner.view = ((__bridge UIWindow *)window).rootViewController.view;
+    return (__bridge_retained void *)owner;
 }
 
-bool rz_experiments_enabled(void *overlay) {
-    return ((__bridge RZExperiments *)overlay)->enabled;
+void rz_experiments_show(void *owner, const RZControl *controls, size_t count) {
+    [(__bridge RZExperiments *)owner show:controls count:count];
 }
 
-void rz_experiments_show(void *overlay, int x, int y, int w, int h) {
-    [(__bridge RZExperiments *)overlay showInRect:CGRectMake(x, y, w, h)];
+int rz_experiments_take(void *owner) {
+    RZExperiments *experiments = (__bridge RZExperiments *)owner;
+    int button = experiments.pending;
+    experiments.pending = 0;
+    return button;
 }
 
-void rz_experiments_drop(void *overlay) {
-    (void)CFBridgingRelease(overlay);
+void rz_experiments_drop(void *owner) {
+    RZExperiments *experiments = CFBridgingRelease(owner);
+    [experiments show:NULL count:0];
+}
+
+bool rz_experiments_enabled(void) {
+    return [NSUserDefaults.standardUserDefaults boolForKey:tapFences];
+}
+
+void rz_experiments_save(bool enabled) {
+    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:tapFences];
 }

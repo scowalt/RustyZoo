@@ -2,6 +2,8 @@
 //! what each control does and writes, the video check, the restart notice and the help topics, on
 //! the made-up map of the bulldozer tests with small layouts.
 
+mod experiments;
+
 use super::bulldozer_tests::{ROOT, catalogue, install, map};
 use super::{App, Command, Key, Mouse, fitted_size};
 use crate::camera::Settings;
@@ -61,14 +63,14 @@ fn bar(id: i32, y: i32) -> String {
 }
 
 fn page(id: i32, body: &str) -> (String, Vec<u8>) {
-    let head = format!("[LayoutInfo]\nid={id}\nlayer=7\nx=0\ny=0\ndx=170\ndy=300\n");
+    let head = format!("[LayoutInfo]\nid={id}\nlayer=7\nx=0\ny=0\ndx=170\ndy=440\n");
     (format!("ui/p{id}.lyt"), (head + body).into_bytes())
 }
 
 fn files() -> Vec<(String, Vec<u8>)> {
     let tab =
         |id: i32, state: i32, page: i32| button(id, state, &format!("action=3\ntarget={page}\n"));
-    let mut opt = String::from("[LayoutInfo]\nid=5\nlayer=7\nx=0\ny=0\ndx=170\ndy=300\n");
+    let mut opt = String::from("[LayoutInfo]\nid=5\nlayer=7\nx=0\ny=0\ndx=170\ndy=440\n");
     opt += &set(1505, &[1506, 1507, 1508, 1530]);
     opt += &[
         tab(1506, 4105, 900),
@@ -80,6 +82,12 @@ fn files() -> Vec<(String, Vec<u8>)> {
     opt += &button(1509, 1, "");
     for p in 900..904 {
         opt += &format!("[g{p}]\ntype=UILayout\nlayout=ui/p{p}.lyt\nstate=1\n");
+    }
+    let mut file = String::from("[title]\ntype=UIText\nid=1541\nx=29\ny=29\ndx=127\ndy=fitfont\n");
+    for (id, y) in [(1501, 252), (1502, 283), (1503, 314), (1504, 345)] {
+        file += &format!(
+            "[b{id}]\ntype=UIButton\nid={id}\nx=32\ny={y}\ndx=119\ndy=27\ntransparent=0\n"
+        );
     }
     let sound = [
         set(1580, &[1517, 1518, 1519]),
@@ -119,7 +127,7 @@ fn files() -> Vec<(String, Vec<u8>)> {
     };
     vec![
         ("ui/opt.lyt".into(), opt.into_bytes()),
-        page(900, &button(1504, 0, "")),
+        page(900, &file),
         page(901, &sound),
         page(902, &tips),
         page(903, &advanced),

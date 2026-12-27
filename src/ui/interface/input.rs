@@ -110,9 +110,17 @@ impl Interface {
     /// hit, inside its rectangle, and on an opaque pixel if it is transparent.
     fn widget_hit(&mut self, i: usize, at: (i32, i32)) -> bool {
         let e = &self.tree.elements[i];
-        if e.state & (HIDDEN | NEVER_SHOWN | NOT_HIT | TEMPLATE) != 0
-            || !inside(self.tree.rect(i), at)
+        if e.state & (HIDDEN | NEVER_SHOWN | NOT_HIT | TEMPLATE) != 0 {
+            return false;
+        }
+        if let Kind::Button(button) = &e.kind
+            && let Some(label) = button.label
+            && self.visible(label)
+            && inside(self.tree.rect(label), at)
         {
+            return true;
+        }
+        if !inside(self.tree.rect(i), at) {
             return false;
         }
         // A bar with nothing to scroll is not there.
@@ -351,18 +359,20 @@ impl Interface {
     /// A hotkey presses the button `id`, then releases it inside: its action runs. Nothing
     /// happens if the button is not on the screen or is disabled; `false` then.
     pub(crate) fn press_button(&mut self, id: i32) -> bool {
-        let Some(b) = self
-            .tree
-            .find(id)
-            .filter(|&b| self.is_button(b) && self.visible(b))
-            .filter(|&b| self.tree.elements[b].state & (DISABLED | READ_ONLY) == 0)
-        else {
+        let Some(b) = self.pressable_button(id) else {
             return false;
         };
         self.press(b);
         self.input.capture = None;
         self.released(b, true);
         true
+    }
+
+    pub(crate) fn pressable_button(&self, id: i32) -> Option<usize> {
+        self.tree
+            .find(id)
+            .filter(|&b| self.is_button(b) && self.visible(b))
+            .filter(|&b| self.tree.elements[b].state & (DISABLED | READ_ONLY) == 0)
     }
 
     /// Selects the button `id` as a release would, without the click: the other members of its
