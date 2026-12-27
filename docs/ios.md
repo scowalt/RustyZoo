@@ -55,7 +55,9 @@ The iOS app and the Mac App Store build (feature `store`) can sign the player in
 
 ### Tap to build exhibit fences
 
-In Scott's TestFlight builds for iPhone and iPad, open **Game Options** in your zoo. Tap **Experiments**, turn on **Tap to Build Exhibit Fences**, then tap **Done**. The switch is off by default. Changes take effect immediately. The same switch is in the Settings app under **RustyZoo**.
+In Scott's TestFlight builds for iPhone and iPad, open **Game Options** in your zoo. Under **File Options**, tap **Experiments** just above **Load Game**. Check **Tap to Build Exhibit Fences**. Tap **Back** to return to **File Options**.
+
+The setting is off by default. Changes take effect immediately. You can also change it in the Settings app under **RustyZoo**.
 
 Select an exhibit fence and tap each corner with a finger. Drag to pan. Tap the gold post to close a loop, or leave the wall open. The paired arrows flip the panels, the curved arrow undoes a corner, and the trash can clears the draft. Check the price and tap the gold checkmark to buy.
 

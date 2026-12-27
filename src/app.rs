@@ -53,7 +53,7 @@ use crate::ui::layout::{expansion_entries, installed_expansions};
 use crate::world::World;
 use crate::zoo::{Entity, Zoo};
 use ids::*;
-pub use options::{Display, fitted_size};
+pub use options::{Display, ExperimentControl, fitted_size};
 
 /// Binds `game` (and `ui`) of the zoo being played, or returns from the method without a game.
 /// A macro, not a method: the caller keeps borrowing the other fields of the app (the renderer).

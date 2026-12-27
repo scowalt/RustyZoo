@@ -4,6 +4,9 @@
 //! The settings are read from `Options::ini`, a copy of the ini file the changes are written to
 //! as well as to the settings of the user folder, so "the value in the ini" is always the latest.
 
+mod experiments;
+pub use experiments::ExperimentControl;
+
 use super::*;
 use crate::timing::ini_whole;
 use crate::ui::layout::DISABLED;
@@ -14,8 +17,8 @@ pub const OPTIONS_BUTTON: i32 = 1004;
 const HELP_BUTTON: i32 = 1509;
 /// How far below Exit Game the button of the enhanced profile sits (the distance between the four
 /// buttons of the page).
-const REPORT_STEP: i32 = 31;
-const FILE_TAB: i32 = 1506;
+pub(super) const FILE_STEP: i32 = 31;
+pub(super) const FILE_TAB: i32 = 1506;
 const SHORT: i32 = 1520;
 const LONG: i32 = 1521;
 const DELAY: i32 = 1523;
@@ -93,6 +96,7 @@ pub(crate) struct Options {
     ini: Config,
     started: bool,
     shown: bool,
+    experiments: Option<experiments::Experiments>,
     /// `loadHalfAnims` and `use8BitSound` when the window was shown (16.1 point 3.5).
     remembered: (i32, i32),
     /// `menuMusicMaxAttenuation`, read once (16.2 point 1).
@@ -137,6 +141,7 @@ impl Options {
         Options {
             started: false,
             shown: false,
+            experiments: None,
             remembered: (0, 0),
             max_attenuation: -1000,
             global: crate::music::global_term(&ini),
@@ -348,6 +353,7 @@ impl App<'_> {
             self.trial_whys();
         }
         self.settings_entry();
+        self.experiments_pass();
         if self.game.is_none() {
             return;
         }
@@ -417,7 +423,7 @@ impl App<'_> {
         let text = to_cp1252(if fr { label.1 } else { label.0 });
         let size = (self.frame.width as i32, self.frame.height as i32);
         if let Some(ui) = &mut self.ui
-            && ui.add_button_below(EXIT_BUTTON, REPORT_BUTTON, &text, REPORT_STEP)
+            && ui.add_button_below(EXIT_BUTTON, REPORT_BUTTON, &text, FILE_STEP)
         {
             ui.set_tip(REPORT_BUTTON, tip);
             ui.resize(size.0, size.1);

@@ -97,6 +97,7 @@ impl Tree {
             b"UIButton" => {
                 let normal = picture("normal");
                 Kind::Button(Button {
+                    label: None,
                     highlighted: picture("highlighted").or(normal),
                     selected: picture("selected").or(normal),
                     grayed: picture("grayed").or(normal),

@@ -47,6 +47,7 @@ impl App<'_> {
     pub(super) fn main_pressed(&mut self) {
         // Before the view toggles, which take every toggle that was deselected.
         self.warning_ticked();
+        self.experiment_ticked();
         let (ids, speeds) = match &mut self.ui {
             Some(ui) => (
                 ui.take_selected_of(&ALL),
