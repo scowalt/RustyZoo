@@ -1,11 +1,13 @@
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 
 REPO = "scowalt/RustyZoo"
 WORKFLOW = "fork-testflight.yml"
 MAX_ATTEMPTS = 24
+ANNOTATION_DELAYS = (0, 5, 10, 15, 30, 30, 30)
 UPLOADS = {
     "upload (ios, IOS_PROFILE, target/ios-store/RustyZoo.ipa)",
     "upload (macos, MAS_PROFILE, target/store/RustyZoo.pkg)",
@@ -18,27 +20,43 @@ def api(path):
     return json.loads(result.stdout)
 
 
-def missed_runner(job):
-    if not (
+def unassigned_upload(job):
+    return (
         job["name"] in UPLOADS
         and job["status"] == "completed"
         and job["conclusion"] in ("cancelled", "failure")
         and job["runner_id"] in (0, None)
         and not job.get("runner_name")
         and job["steps"] == []
-    ):
-        return False
-    annotations = api(f"check-runs/{job['id']}/annotations")
-    return {a["message"] for a in annotations if a["annotation_level"] == "failure"} == {NO_RUNNER}
+    )
 
 
 def retry_args(run_id, attempt):
     response = api(f"actions/runs/{run_id}/attempts/{attempt}/jobs")
-    missed = [
-        job
+    pending = {
+        job["id"]: job
         for job in response["jobs"]
-        if job["run_id"] == run_id and job["run_attempt"] == attempt and missed_runner(job)
-    ]
+        if job["run_id"] == run_id and job["run_attempt"] == attempt and unassigned_upload(job)
+    }
+    missed = []
+    for delay in ANNOTATION_DELAYS:
+        if not pending:
+            break
+        job_ids = list(pending)
+        if delay:
+            print(f"Waiting {delay}s for failure annotations on jobs {job_ids}.", flush=True)
+            time.sleep(delay)
+        for job_id in job_ids:
+            annotations = api(f"check-runs/{job_id}/annotations")
+            failures = {a["message"] for a in annotations if a["annotation_level"] == "failure"}
+            if not failures:
+                continue
+            job = pending.pop(job_id)
+            if failures == {NO_RUNNER}:
+                missed.append(job)
+    if pending:
+        print(f"Timed out waiting for failure annotations on jobs {list(pending)}.")
+
     if len(missed) == 1:
         return ["--job", str(missed[0]["id"])]
     if response["total_count"] == 2 and {job["name"] for job in missed} == UPLOADS:
