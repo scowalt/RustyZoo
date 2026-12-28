@@ -234,6 +234,7 @@ pub struct App<'a> {
     /// Whether the pointer is over the map view after the last pass (see [`App::cursor`]).
     on_map: bool,
     touch_fences: bool,
+    fence_bar: fence_plan::Toolbar,
     /// Whether it is over an editable text field.
     on_text: bool,
     /// Whether the last pass began a long operation: rotating or zooming a map, loading a game.
@@ -457,6 +458,7 @@ impl<'a> App<'a> {
             active: true,
             on_map: true,
             touch_fences: false,
+            fence_bar: fence_plan::Toolbar::Full,
             on_text: false,
             busy: false,
             busy_hook: None,

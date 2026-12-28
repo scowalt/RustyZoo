@@ -2069,6 +2069,10 @@ fn a_game_opened_before_its_interface_names_its_units_with_the_type_texts() {
 }
 
 fn phone_fence_app<'a>(vfs: &'a Vfs, catalogue: &'a Catalogue, name: &str) -> App<'a> {
+    fence_app(vfs, catalogue, name, false)
+}
+
+fn fence_app<'a>(vfs: &'a Vfs, catalogue: &'a Catalogue, name: &str, ipad: bool) -> App<'a> {
     let mut zoo = map();
     zoo.view.scroll = (1088, -300);
     let mut app = App::new(
@@ -2079,6 +2083,9 @@ fn phone_fence_app<'a>(vfs: &'a Vfs, catalogue: &'a Catalogue, name: &str) -> Ap
         (1280, 600),
     )
     .unwrap();
+    if ipad {
+        app.use_compact_fence_toolbar();
+    }
     let mut ui = name_interface(name);
     ui.resize(1280, 600);
     ui.set_string(6208, "Pen".into());
@@ -2116,7 +2123,7 @@ fn ipad_fences_pointer_click_on_the_visible_build_button_buys_the_draft() {
     let install = cache_install_with("ipad-build", frame_file(), &[]);
     let vfs = Vfs::open(&install.0).unwrap();
     let catalogue = exhibit_catalogue("");
-    let mut app = phone_fence_app(&vfs, &catalogue, "ipad-build");
+    let mut app = fence_app(&vfs, &catalogue, "ipad-build", true);
     let camera = app.camera().unwrap().clone();
     let mut tap = phone_taps(0);
     tap(&mut app, world_point(&camera, 24 * 64, 24 * 64));
@@ -2125,7 +2132,7 @@ fn ipad_fences_pointer_click_on_the_visible_build_button_buys_the_draft() {
         60,
         &[
             Command::TouchFences(false),
-            Command::Mouse(Mouse::Move(1232, 48)),
+            Command::Mouse(Mouse::Move(1251, 30)),
             Command::Mouse(Mouse::Down),
             Command::Mouse(Mouse::Up),
         ],
@@ -2135,11 +2142,69 @@ fn ipad_fences_pointer_click_on_the_visible_build_button_buys_the_draft() {
 }
 
 #[test]
+fn ipad_fences_shrink_the_toolbar_and_release_the_exposed_map() {
+    let install = cache_install_with("ipad-toolbar", frame_file(), &[]);
+    let vfs = Vfs::open(&install.0).unwrap();
+    let catalogue = exhibit_catalogue("");
+    let mut app = fence_app(&vfs, &catalogue, "ipad-toolbar", true);
+    let compact = app.fence_toolbar().unwrap();
+    assert_eq!(
+        (compact.left, compact.top, compact.right, compact.bottom),
+        (915, 0, 1280, 58)
+    );
+    let camera = app.camera().unwrap().clone();
+    let mut tap = phone_taps(0);
+    let first = world_point(&camera, 24 * 64, 24 * 64);
+    let next = world_point(&camera, 29 * 64, 24 * 64);
+    tap(&mut app, first);
+    tap(&mut app, next);
+    app.paint();
+    let pixel = |x: usize, y: usize| {
+        let i = (y * 1280 + x) * 4;
+        &app.frame().pixels[i..i + 3]
+    };
+    assert_eq!(pixel(1251, 14), [255, 211, 70]);
+    assert_ne!(pixel(1232, 65), [255, 211, 70]);
+    tap(&mut app, (1102, 30));
+    app.paint();
+    assert!(mint_outline(&app, 26, 23, [0; 4]));
+    tap(&mut app, (1150, 30));
+    assert_eq!(app.game.as_ref().unwrap().cost(), None);
+    tap(&mut app, next);
+    assert_eq!(app.game.as_ref().unwrap().cost(), Some(-625));
+    tap(&mut app, (1198, 30));
+    tap(&mut app, first);
+    assert_eq!(app.game.as_ref().unwrap().cost(), None);
+    tap(&mut app, next);
+    for (now, x, y, target) in [
+        (200, 915, 57, crate::touch::Target::Map),
+        (220, 914, 57, crate::touch::Target::Tool),
+        (240, 1100, 58, crate::touch::Target::Tool),
+    ] {
+        app.pass(
+            now,
+            &[
+                Command::TouchFences(true),
+                Command::Mouse(Mouse::Move(x, y)),
+            ],
+        );
+        app.pass(
+            now + 1,
+            &[
+                Command::TouchFences(false),
+                Command::Mouse(Mouse::Move(x, y)),
+            ],
+        );
+        assert_eq!(app.finger_target(), target);
+    }
+}
+
+#[test]
 fn ipad_fences_buy_only_the_pointer_drag_and_resume_the_touch_draft() {
     let install = cache_install_with("ipad-fences", frame_file(), &[]);
     let vfs = Vfs::open(&install.0).unwrap();
     let catalogue = exhibit_catalogue("");
-    let mut app = phone_fence_app(&vfs, &catalogue, "ipad-fences");
+    let mut app = fence_app(&vfs, &catalogue, "ipad-fences", true);
     let camera = app.camera().unwrap().clone();
     let mut tap = phone_taps(0);
     tap(&mut app, world_point(&camera, 24 * 64, 24 * 64));
@@ -2165,7 +2230,7 @@ fn ipad_fences_buy_only_the_pointer_drag_and_resume_the_touch_draft() {
     assert_eq!(app.finger_target(), crate::touch::Target::Map);
     assert_eq!(app.game.as_ref().unwrap().cost(), Some(-750));
     assert_eq!(app.game.as_ref().unwrap().money.cash, 49_625.0);
-    phone_taps(100)(&mut app, (1232, 48));
+    phone_taps(100)(&mut app, (1251, 30));
     assert_eq!(app.game.as_ref().unwrap().world.zoo.entities.len(), 9);
     assert_eq!(app.game.as_ref().unwrap().money.cash, 48_875.0);
 }
@@ -2176,6 +2241,11 @@ fn phone_fence_build_lights_up_only_for_a_valid_wall_and_floats_above_the_map() 
     let vfs = Vfs::open(&install.0).unwrap();
     let catalogue = exhibit_catalogue("");
     let mut app = phone_fence_app(&vfs, &catalogue, "fence-toolbar");
+    let full = app.fence_toolbar().unwrap();
+    assert_eq!(
+        (full.left, full.top, full.right, full.bottom),
+        (672, 0, 1280, 96)
+    );
     let camera = app.camera().unwrap().clone();
     let mut tap = phone_taps(0);
     let pixel = |frame: &Framebuffer, x: usize, y: usize| {
