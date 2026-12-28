@@ -2196,6 +2196,47 @@ fn ipad_fences_shrink_the_toolbar_and_release_the_exposed_map() {
 }
 
 #[test]
+fn ipad_fences_leave_the_map_usable_instead_of_half_a_message() {
+    let root = "[LayoutInfo]\nid=1\ndx=whole\ndy=whole\n\
+        [a]\ntype=ZTMapView\nid=7000\ndx=whole\ndy=whole\ntransparent=0\n\
+        [b]\ntype=ZTMessageQueue\nid=7001\nx=210\ny=0\ndx=380\ndy=40\ntransparent=0\n\
+        justify=center\nforecolor=255\nforecolor=255\nforecolor=255\nstate=1025\n";
+    let install = cache_install_with(
+        "ipad-message",
+        frame_file(),
+        &[("ui/root.lyt", root.as_bytes().to_vec())],
+    );
+    let vfs = Vfs::open(&install.0).unwrap();
+    let catalogue = exhibit_catalogue("");
+    let mut app = fence_app(&vfs, &catalogue, "ipad-message", true);
+    let mut tree = crate::ui::layout::Tree::load(&vfs, "ui/root.lyt", 0);
+    tree.resolve(1280, 600, |_| 12);
+    app.set_interface(Interface::new(tree, Box::new(NoTexts)));
+    assert!(app.interface().unwrap().message(b"The game is paused", 3));
+    let fragment = |app: &App| {
+        (0..40).any(|y| {
+            let start = (y * app.frame.width as usize + 210) * 4;
+            let range = start..start + (435 - 210) * 4;
+            app.frame.pixels[range.clone()] != app.map.pixels[range]
+        })
+    };
+    app.paint();
+    assert!(fragment(&app));
+    app.resized((800, 600), true);
+    app.paint();
+    assert!(!fragment(&app));
+    let ui = app.interface().unwrap();
+    assert!(ui.mouse(Mouse::Move(350, 20)));
+    assert!(ui.mouse(Mouse::Down));
+    ui.mouse(Mouse::Up);
+    app.pass(20, &[Command::TouchFences(false)]);
+    app.aim(false);
+    app.paint();
+    assert!(fragment(&app));
+    assert!(!app.interface().unwrap().mouse(Mouse::Move(350, 20)));
+}
+
+#[test]
 fn ipad_fences_buy_only_the_pointer_drag_and_resume_the_touch_draft() {
     let install = cache_install_with("ipad-fences", frame_file(), &[]);
     let vfs = Vfs::open(&install.0).unwrap();
