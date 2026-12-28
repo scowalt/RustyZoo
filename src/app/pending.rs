@@ -41,6 +41,7 @@ impl Game {
         &mut self,
         cat: &crate::entity::Catalogue,
         touch: bool,
+        bar: fence_plan::Toolbar,
         width: i32,
         ui: &mut Interface,
     ) {
@@ -49,14 +50,13 @@ impl Game {
             .and_then(|ty| cat.types.get(ty))
             .is_some_and(fence_plan::exhibit);
         let placing = &mut self.placing;
-        let on_toolbar =
-            placing.fence_plan.is_some() && fence_plan::over_toolbar(width, ui.pointer());
+        let on_toolbar = placing.fence_plan.is_some() && bar.contains(width, ui.pointer());
         if exhibit && (touch || on_toolbar) {
             placing.fence_plan.get_or_insert_with(|| {
                 placing
                     .parked_plan
                     .take()
-                    .map_or_else(fence_plan::Plan::new, |p| p.plan)
+                    .map_or_else(|| fence_plan::Plan::new(bar), |p| p.plan)
             });
             return;
         }
@@ -114,7 +114,13 @@ impl App<'_> {
         let cat = self.renderer.catalogue();
         game.build.set_month(self.sim.calendar().date().month);
         let before = game.placing.pending.take();
-        game.select_fence_plan(cat, self.touch_fences, self.frame.width as i32, ui);
+        game.select_fence_plan(
+            cat,
+            self.touch_fences,
+            self.fence_bar,
+            self.frame.width as i32,
+            ui,
+        );
         let habits = |e: &Entity| habit(cat, e);
         let dirt = place::dirt(&game.world, game.terrain.types(), &habits);
         let (step, view) = (game.build.step(), game.camera.rotation);

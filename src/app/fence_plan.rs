@@ -35,13 +35,13 @@ pub(super) struct Plan {
 }
 
 impl Plan {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(bar: Toolbar) -> Self {
         Self {
             posts: vec![],
             stretches: vec![],
             crossed: false,
             facing: Facing::Inward,
-            font: Font::new(true, 22, true).smoothed(),
+            font: Font::new(true, bar.px(22) as u32, true).smoothed(),
         }
     }
 
@@ -222,33 +222,52 @@ enum Action {
     Build,
 }
 
-fn toolbar(width: i32) -> Rect {
-    Rect {
-        left: width - 608,
-        right: width,
-        top: 0,
-        bottom: 96,
+#[derive(Clone, Copy)]
+pub(super) enum Toolbar {
+    Full,
+    Compact,
+}
+
+impl Toolbar {
+    fn scale(self) -> f32 {
+        match self {
+            Self::Full => 1.0,
+            Self::Compact => 0.6,
+        }
     }
-}
 
-pub(super) fn over_toolbar(width: i32, (x, y): (i32, i32)) -> bool {
-    let bar = toolbar(width);
-    (bar.left..bar.right).contains(&x) && (bar.top..bar.bottom).contains(&y)
-}
+    fn px(self, value: i32) -> i32 {
+        (value as f32 * self.scale()).round() as i32
+    }
 
-fn buttons(width: i32, facing: Facing) -> [(Action, Rect); 4] {
-    let button = |offset| Rect {
-        left: width - offset - 40,
-        right: width - offset + 40,
-        top: 10,
-        bottom: 90,
-    };
-    [
-        (Action::Flip(facing), button(296)),
-        (Action::Undo, button(216)),
-        (Action::Reset, button(136)),
-        (Action::Build, button(48)),
-    ]
+    fn bounds(self, width: i32) -> Rect {
+        Rect {
+            left: width - self.px(608),
+            right: width,
+            top: 0,
+            bottom: self.px(96),
+        }
+    }
+
+    pub(super) fn contains(self, width: i32, (x, y): Corner) -> bool {
+        let bar = self.bounds(width);
+        (bar.left..bar.right).contains(&x) && (bar.top..bar.bottom).contains(&y)
+    }
+
+    fn buttons(self, width: i32, facing: Facing) -> [(Action, Rect); 4] {
+        let button = |offset| Rect {
+            left: width - self.px(offset + 40),
+            right: width - self.px(offset - 40),
+            top: self.px(10),
+            bottom: self.px(90),
+        };
+        [
+            (Action::Flip(facing), button(296)),
+            (Action::Undo, button(216)),
+            (Action::Reset, button(136)),
+            (Action::Build, button(48)),
+        ]
+    }
 }
 
 impl App<'_> {
@@ -287,11 +306,13 @@ impl App<'_> {
         };
         let (x, y) = ui.pointer();
         let width = self.frame.width as i32;
-        let Some((action, _)) = buttons(width, plan.facing)
+        let Some((action, _)) = self
+            .fence_bar
+            .buttons(width, plan.facing)
             .into_iter()
             .find(|(_, r)| (r.left..r.right).contains(&x) && (r.top..r.bottom).contains(&y))
         else {
-            return over_toolbar(width, (x, y));
+            return self.fence_bar.contains(width, (x, y));
         };
         match action {
             Action::Flip(facing) if !plan.stretches.is_empty() => {
@@ -303,7 +324,7 @@ impl App<'_> {
             Action::Flip(_) => return true,
             Action::Undo => plan.undo(),
             Action::Reset => {
-                *plan = Plan::new();
+                *plan = Plan::new(self.fence_bar);
             }
             Action::Build => {
                 self.aim_pending(false);
@@ -343,7 +364,7 @@ impl App<'_> {
 
     pub(super) fn fence_toolbar(&self) -> Option<Rect> {
         self.game.as_ref()?.placing.fence_plan.as_ref()?;
-        (!self.modal()).then(|| toolbar(self.frame.width as i32))
+        (!self.modal()).then(|| self.fence_bar.bounds(self.frame.width as i32))
     }
 
     pub(super) fn paint_fence_plan(&mut self, bar: Rect) {
@@ -363,29 +384,15 @@ impl App<'_> {
             icons::outline(frame, &game.camera, &game.world.zoo, tile);
         }
         let show_price = plan.valid(run);
-        let paint =
-            |frame: &mut Framebuffer, font: &mut Font, r: Rect, text: &str, color: [u8; 3]| {
-                let rect = r.centred_line(font);
-                draw(
-                    frame,
-                    font,
-                    rect,
-                    &to_cp1252(text),
-                    &Style {
-                        color,
-                        justify: Justify::Center,
-                        shadow: false,
-                    },
-                );
-            };
-        let actions = buttons(width, plan.facing);
+        let size = self.fence_bar;
+        let actions = size.buttons(width, plan.facing);
         let [(_, flip), _, (_, reset), (_, build)] = actions;
         let status = Rect {
-            left: bar.left + 24,
-            right: flip.left - 10,
+            left: bar.left + size.px(24),
+            right: flip.left - size.px(10),
             ..flip
         };
-        icons::capsule(frame, status, false);
+        icons::capsule(frame, status, false, size);
         icons::capsule(
             frame,
             Rect {
@@ -393,40 +400,48 @@ impl App<'_> {
                 ..flip
             },
             false,
+            size,
         );
-        icons::capsule(frame, build, show_price);
+        icons::capsule(frame, build, show_price, size);
         let top = Rect {
-            bottom: if show_price { 60 } else { status.bottom },
+            bottom: if show_price {
+                size.px(60)
+            } else {
+                status.bottom
+            },
             ..status
         };
         if closed && show_price {
             let counts = [plan.area().abs().to_string(), run.len().to_string()];
             let widths = counts.each_ref().map(|s| plan.font.width(s.as_bytes()));
-            let mut left = status.left + (status.width() - widths[0] - widths[1] - 88) / 2;
+            let mut left = status.left + (status.width() - widths[0] - widths[1] - size.px(88)) / 2;
             for (i, count) in counts.iter().enumerate() {
-                icons::count(frame, (left + 14, 35), i == 0);
-                left += 36;
+                icons::count(frame, (left + size.px(14), size.px(35)), i == 0, size);
+                left += size.px(36);
                 let right = left + widths[i];
-                paint(
+                paint_label(
                     frame,
                     &mut plan.font,
                     Rect { left, right, ..top },
                     count,
                     [255; 3],
                 );
-                left = right + 16;
+                left = right + size.px(16);
             }
         } else {
             let hint = plan.hint(run);
-            paint(frame, &mut plan.font, top, &hint, [255; 3]);
+            paint_label(frame, &mut plan.font, top, &hint, [255; 3]);
         }
         if show_price {
             let price =
                 Symbol::new(ui.string(SYMBOL)).text(place::run_amount(run).saturating_neg());
-            paint(
+            paint_label(
                 frame,
                 &mut plan.font,
-                Rect { top: 40, ..status },
+                Rect {
+                    top: size.px(40),
+                    ..status
+                },
                 &price,
                 [255, 214, 94],
             );
@@ -437,9 +452,25 @@ impl App<'_> {
                 Action::Build => show_price,
                 _ => !plan.posts.is_empty(),
             };
-            icons::button(frame, (r.left + 40, r.top + 40), action, active);
+            let center = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+            icons::button(frame, center, action, active, size);
         }
     }
+}
+
+fn paint_label(frame: &mut Framebuffer, font: &mut Font, r: Rect, text: &str, color: [u8; 3]) {
+    let rect = r.centred_line(font);
+    draw(
+        frame,
+        font,
+        rect,
+        &to_cp1252(text),
+        &Style {
+            color,
+            justify: Justify::Center,
+            shadow: false,
+        },
+    );
 }
 
 #[cfg(test)]
@@ -448,7 +479,7 @@ mod tests {
 
     #[test]
     fn a_closing_tap_shows_both_new_turns_and_undo_removes_them_together() {
-        let mut plan = Plan::new();
+        let mut plan = Plan::new(Toolbar::Full);
         plan.tap((10, 10), false, 0);
         plan.tap((11, 16), false, 0);
         plan.tap((14, 16), false, 1);
@@ -475,7 +506,7 @@ mod tests {
 
     #[test]
     fn crossing_a_wall_leaves_the_previous_turn_in_place() {
-        let mut plan = Plan::new();
+        let mut plan = Plan::new(Toolbar::Full);
         for at in [(1, 1), (7, 1), (7, 5), (4, 5), (4, 0)] {
             plan.tap(at, false, 0);
         }

@@ -100,6 +100,7 @@ pub(crate) type Rect4 = (i32, i32, i32, i32);
 /// drawing.
 #[derive(Default)]
 pub struct Painter {
+    pub(super) covered_message: Option<usize>,
     fonts: Fonts,
     canvases: HashMap<usize, (Made, Framebuffer)>,
     /// A cut of a picture, its set and its frame.
@@ -122,7 +123,9 @@ impl Painter {
     ) {
         frame.fill([0, 0, 0, 255]);
         for i in shown(tree) {
-            self.widget(tree, i, frame, strings, map);
+            if Some(i) != self.covered_message {
+                self.widget(tree, i, frame, strings, map);
+            }
         }
     }
 

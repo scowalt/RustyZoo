@@ -1,4 +1,4 @@
-use super::{Action, Camera, Corner, Facing, Framebuffer, Rect, Zoo, screen};
+use super::{Action, Camera, Corner, Facing, Framebuffer, Rect, Toolbar, Zoo, screen};
 
 type Color = [u8; 3];
 const GOLD: Color = [255, 211, 70];
@@ -22,20 +22,21 @@ fn pixels(frame: &mut Framebuffer, bounds: Rect, mut paint: impl FnMut(&mut [u8;
     }
 }
 
-pub(super) fn capsule(frame: &mut Framebuffer, r: Rect, gold: bool) {
+pub(super) fn capsule(frame: &mut Framebuffer, r: Rect, gold: bool, size: Toolbar) {
     let radius = (r.bottom - r.top) / 2;
     let bounds = Rect {
-        left: r.left - 5,
-        top: r.top - 2,
-        right: r.right + 5,
-        bottom: r.bottom + 7,
+        left: r.left - size.px(5),
+        top: r.top - size.px(2),
+        right: r.right + size.px(5),
+        bottom: r.bottom + size.px(7),
     };
     pixels(frame, bounds, |pixel, x, y| {
         let dx = x - x.clamp(r.left + radius, r.right - radius);
         let dy = y - r.top - radius;
         let edge = radius as f32 - ((dx * dx + dy * dy) as f32).sqrt();
+        let dy = dy as f32 / size.scale();
         if edge < 0.0 {
-            let shadow = (edge + 4.0 + dy as f32 / 14.0).max(0.0);
+            let shadow = (edge / size.scale() + 4.0 + dy / 14.0).max(0.0);
             tint(pixel, [0; 3], shadow * 0.034);
         } else {
             if gold {
@@ -43,8 +44,8 @@ pub(super) fn capsule(frame: &mut Framebuffer, r: Rect, gold: bool) {
             } else {
                 tint(pixel, [22, 35, 25], 0.8 * (edge + 0.5).min(1.0));
             }
-            let rim = (1.8 - edge).clamp(0.0, 1.0);
-            tint(pixel, WHITE, rim * (0.23 - dy as f32 * 0.003));
+            let rim = (1.8 - edge / size.scale()).clamp(0.0, 1.0);
+            tint(pixel, WHITE, rim * (0.23 - dy * 0.003));
         }
     });
 }
@@ -67,11 +68,19 @@ pub(super) fn post(frame: &mut Framebuffer, (x, y): Corner, first: bool) {
     });
 }
 
-fn stroke(frame: &mut Framebuffer, (x, y): Corner, radius: f32, color: Color, path: &[Corner]) {
+fn stroke(
+    frame: &mut Framebuffer,
+    (x, y): Corner,
+    radius: f32,
+    color: Color,
+    path: &[Corner],
+    size: Toolbar,
+) {
+    let radius = radius * size.scale();
     let pad = radius.ceil() as i32;
     for pair in path.windows(2) {
-        let (a, b) = pair[0];
-        let (c, d) = pair[1];
+        let (a, b) = (size.px(pair[0].0), size.px(pair[0].1));
+        let (c, d) = (size.px(pair[1].0), size.px(pair[1].1));
         let (dx, dy) = ((c - a) as f32, (d - b) as f32);
         let length_sq = dx * dx + dy * dy;
         let bounds = Rect {
@@ -89,8 +98,8 @@ fn stroke(frame: &mut Framebuffer, (x, y): Corner, radius: f32, color: Color, pa
     }
 }
 
-pub(super) fn count(frame: &mut Framebuffer, at: Corner, tiles: bool) {
-    let mut line = |path: &[Corner]| stroke(frame, at, 1.3, WHITE, path);
+pub(super) fn count(frame: &mut Framebuffer, at: Corner, tiles: bool, size: Toolbar) {
+    let mut line = |path: &[Corner]| stroke(frame, at, 1.3, WHITE, path, size);
     if tiles {
         line(&[(-14, 0), (0, -8), (14, 0), (0, 8), (-14, 0)]);
     } else {
@@ -103,13 +112,19 @@ pub(super) fn count(frame: &mut Framebuffer, at: Corner, tiles: bool) {
     }
 }
 
-pub(super) fn button(frame: &mut Framebuffer, at: Corner, action: Action, active: bool) {
+pub(super) fn button(
+    frame: &mut Framebuffer,
+    at: Corner,
+    action: Action,
+    active: bool,
+    size: Toolbar,
+) {
     let color = match (active, action) {
         (false, _) => [133, 148, 134],
         (true, Action::Build) => INK,
         (true, _) => WHITE,
     };
-    let mut line = |path: &[Corner]| stroke(frame, at, 1.65, color, path);
+    let mut line = |path: &[Corner]| stroke(frame, at, 1.65, color, path, size);
     match action {
         Action::Flip(facing) => {
             for sign in [-1, 1] {
@@ -133,13 +148,13 @@ pub(super) fn button(frame: &mut Framebuffer, at: Corner, action: Action, active
                 line(&[(x, -2), (x, 7)]);
             }
         }
-        Action::Build => stroke(frame, at, 2.1, color, &[(-13, 0), (-4, 9), (13, -10)]),
+        Action::Build => stroke(frame, at, 2.1, color, &[(-13, 0), (-4, 9), (13, -10)], size),
     }
 }
 
 pub(super) fn outline(frame: &mut Framebuffer, camera: &Camera, zoo: &Zoo, tile: Corner) {
     let path = [(0, 0), (64, 0), (64, 64), (0, 64), (0, 0)]
         .map(|offset| screen(camera, zoo, tile, offset));
-    stroke(frame, (0, 0), 1.60, [36, 97, 59], &path);
-    stroke(frame, (0, 0), 0.86, [97, 221, 137], &path);
+    stroke(frame, (0, 0), 1.60, [36, 97, 59], &path, Toolbar::Full);
+    stroke(frame, (0, 0), 0.86, [97, 221, 137], &path, Toolbar::Full);
 }

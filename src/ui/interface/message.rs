@@ -186,6 +186,18 @@ impl Interface {
         (self.tree.elements.iter()).position(|e| matches!(e.kind, Kind::MessageQueue))
     }
 
+    pub(crate) fn cover_message(&mut self, overlay: Option<crate::text::Rect>) {
+        self.painter.covered_message = overlay.and_then(|r| {
+            self.line().filter(|&i| {
+                let (x, y, w, h) = self.tree.rect(i);
+                x < r.right
+                    && y < r.bottom
+                    && x.saturating_add(w) > r.left
+                    && y.saturating_add(h) > r.top
+            })
+        });
+    }
+
     /// Puts the entry `n` on the message line `i` in the colour of its kind modulo 3, with its icon
     /// and a fresh count.
     fn put_message(&mut self, i: usize, n: usize) {

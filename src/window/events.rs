@@ -470,7 +470,11 @@ impl State {
                         && *current != on
                     {
                         *current = on;
-                        commands.push(Command::TouchFences(on));
+                        commands.push(if on {
+                            Command::IpadFences
+                        } else {
+                            Command::TouchFences(false)
+                        });
                     }
                 }
                 Raw::Move(x, y) => {

@@ -93,6 +93,9 @@ impl App<'_> {
                 (Some(_), None) => copy_rect(frame, map, rect),
                 (None, _) => {}
             };
+            ui.cover_message(
+                toolbar.filter(|_| matches!(self.fence_bar, fence_plan::Toolbar::Compact)),
+            );
             ui.paint(&mut self.frame, &mut draw_map);
             // The cost of the pending object or of the brush, next to the pointer (placing 4.5,
             // terrain editing 7.3).
