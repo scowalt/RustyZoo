@@ -478,7 +478,7 @@ fn tap_to_build_switches_the_phone_immediately_and_ipad_on_the_next_press() {
     state
         .mouse_commands(|_| Ok::<_, ()>((100, 50)), &mut commands)
         .unwrap();
-    assert_eq!(commands[0], Command::TouchFences(true));
+    assert_eq!(commands[0], Command::IpadFences);
     commands.clear();
     state.note(palm(2, 1, 0.5, 40), &mut commands);
     state.note(palm(0, 2, 0.5, 80), &mut commands);
@@ -487,7 +487,7 @@ fn tap_to_build_switches_the_phone_immediately_and_ipad_on_the_next_press() {
         .mouse_commands(|_| Ok::<_, ()>((100, 50)), &mut commands)
         .unwrap();
     assert_eq!(commands[0], Command::TouchFences(false));
-    assert!(!commands.contains(&Command::TouchFences(true)));
+    assert!(!commands.contains(&Command::IpadFences));
 }
 
 #[test]
@@ -524,7 +524,7 @@ fn ipad_fences_follow_the_press_not_hover_synthetic_mouse_or_palm_events() {
     assert_eq!(
         commands,
         [
-            Command::TouchFences(true),
+            Command::IpadFences,
             Command::Mouse(Mouse::Move(100, 50)),
             Command::Mouse(Mouse::Move(100, 50)),
             Command::Mouse(Mouse::Move(100, 50)),
@@ -535,7 +535,7 @@ fn ipad_fences_follow_the_press_not_hover_synthetic_mouse_or_palm_events() {
             Command::TouchFences(false),
             Command::Mouse(Mouse::Move(9, 8)),
             Command::Mouse(Mouse::Down),
-            Command::TouchFences(true),
+            Command::IpadFences,
             Command::Mouse(Mouse::Move(140, 50)),
             Command::TouchFences(false),
             Command::Mouse(Mouse::Move(10, 15)),

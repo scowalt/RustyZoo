@@ -271,10 +271,6 @@ impl Toolbar {
 }
 
 impl App<'_> {
-    pub fn use_compact_fence_toolbar(&mut self) {
-        self.fence_bar = Toolbar::Compact;
-    }
-
     pub(super) fn fence_tap(&mut self) {
         playing!(self, game, ui);
         let Some(plan) = &mut game.placing.fence_plan else {

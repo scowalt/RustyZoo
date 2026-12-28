@@ -107,6 +107,7 @@ pub enum Command {
     Pan(i32, i32),
     Experiments(bool),
     TouchFences(bool),
+    IpadFences,
     /// The pointer is at this position in the window, or has left it (or the window is not
     /// active): the edge scroll of the interface pass reads it.
     Pointer(Option<(i32, i32)>),
@@ -206,6 +207,7 @@ impl fmt::Display for Command {
                 if on { "on" } else { "off" }
             ),
             Command::TouchFences(true) => f.write_str("touch-fences"),
+            Command::IpadFences => f.write_str("ipad-fences"),
             Command::TouchFences(false) => f.write_str("drag-fences"),
             Command::Pointer(Some((x, y))) => write!(f, "pointer {x} {y}"),
             Command::Pointer(None) => f.write_str("pointer none"),
@@ -312,6 +314,7 @@ impl FromStr for Command {
             ["experiments", "tap-to-build", "on"] => Command::Experiments(true),
             ["experiments", "tap-to-build", "off"] => Command::Experiments(false),
             ["phone-fences" | "touch-fences"] => Command::TouchFences(true),
+            ["ipad-fences"] => Command::IpadFences,
             ["drag-fences"] => Command::TouchFences(false),
             ["pointer", "none"] => Command::Pointer(None),
             ["pointer", x, y] => Command::Pointer(Some((number(x)?, number(y)?))),

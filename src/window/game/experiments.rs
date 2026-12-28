@@ -45,7 +45,7 @@ pub(super) struct Experiments {
 }
 
 impl Experiments {
-    pub(super) fn new(screen: &Screen, app: &mut App) -> Option<Self> {
+    pub(super) fn new(screen: &Screen) -> Option<Self> {
         let mut ipad = false;
         let owner = unsafe {
             let window = SDL_GetPointerProperty(
@@ -55,9 +55,6 @@ impl Experiments {
             );
             NonNull::new(rz_experiments_new(window, &mut ipad))?
         };
-        if ipad {
-            app.use_compact_fence_toolbar();
-        }
         Some(Self { owner, ipad })
     }
 

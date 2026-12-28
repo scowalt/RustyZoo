@@ -301,6 +301,30 @@ fn a_script_is_read_in_file_order_per_pass() {
 }
 
 #[test]
+fn fence_commands_keep_the_toolbar_size_in_scripts_and_replays() {
+    for (name, command) in [
+        ("ipad-fences", Command::IpadFences),
+        ("touch-fences", Command::TouchFences(true)),
+        ("drag-fences", Command::TouchFences(false)),
+    ] {
+        assert_eq!(script(&format!("1 {name}")).unwrap(), [(1, command)]);
+        let log = format!("size 1280x600\npass 1 t=20 {command}\npass 1 t=20 mouse 1150 30");
+        let (_, (passes, ..)) = replay(&log).unwrap();
+        assert_eq!(
+            passes,
+            [(
+                1,
+                20,
+                vec![
+                    command,
+                    Command::Mouse(rustyzoo::app::Mouse::Move(1150, 30))
+                ]
+            )]
+        );
+    }
+}
+
+#[test]
 fn a_log_is_read_back_as_passes_with_their_clock_and_commands() {
     let log = "size 64x48\n\
                profile enhanced\n\

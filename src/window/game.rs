@@ -422,15 +422,15 @@ impl<'v> Shell<'v> {
             }
         }
         let mut play = Play {
+            app,
+            state,
+            typing,
             #[cfg(target_os = "ios")]
             experiments: if self.scripted {
                 None
             } else {
-                experiments::Experiments::new(&self.screen, &mut app)
+                experiments::Experiments::new(&self.screen)
             },
-            app,
-            state,
-            typing,
             seen_alternate,
             start: 0,
             shown: false,

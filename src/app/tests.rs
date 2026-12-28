@@ -2083,9 +2083,6 @@ fn fence_app<'a>(vfs: &'a Vfs, catalogue: &'a Catalogue, name: &str, ipad: bool)
         (1280, 600),
     )
     .unwrap();
-    if ipad {
-        app.use_compact_fence_toolbar();
-    }
     let mut ui = name_interface(name);
     ui.resize(1280, 600);
     ui.set_string(6208, "Pen".into());
@@ -2098,7 +2095,8 @@ fn fence_app<'a>(vfs: &'a Vfs, catalogue: &'a Catalogue, name: &str, ipad: bool)
     app.game.as_mut().unwrap().build.hold(0);
     app.aim(false);
     assert_eq!(app.finger_target(), crate::touch::Target::Tool);
-    app.pass(1, &["phone-fences".parse().unwrap()]);
+    let command = if ipad { "ipad-fences" } else { "phone-fences" };
+    app.pass(1, &[command.parse().unwrap()]);
     app.aim(false);
     assert_eq!(app.finger_target(), crate::touch::Target::Map);
     app
@@ -2147,6 +2145,7 @@ fn ipad_fences_shrink_the_toolbar_and_release_the_exposed_map() {
     let vfs = Vfs::open(&install.0).unwrap();
     let catalogue = exhibit_catalogue("");
     let mut app = fence_app(&vfs, &catalogue, "ipad-toolbar", true);
+    assert_eq!(app.log_lines(1, 1)[0], "pass 1 t=1 ipad-fences");
     let compact = app.fence_toolbar().unwrap();
     assert_eq!(
         (compact.left, compact.top, compact.right, compact.bottom),
@@ -2183,10 +2182,7 @@ fn ipad_fences_shrink_the_toolbar_and_release_the_exposed_map() {
     ] {
         app.pass(
             now,
-            &[
-                Command::TouchFences(true),
-                Command::Mouse(Mouse::Move(x, y)),
-            ],
+            &[Command::IpadFences, Command::Mouse(Mouse::Move(x, y))],
         );
         app.pass(
             now + 1,
@@ -2226,7 +2222,7 @@ fn ipad_fences_buy_only_the_pointer_drag_and_resume_the_touch_draft() {
     assert_eq!(app.game.as_ref().unwrap().money.cash, 50_000.0);
     app.pass(80, &[Command::Mouse(Mouse::Up)]);
     assert_eq!(app.game.as_ref().unwrap().world.zoo.entities.len(), 3);
-    app.pass(100, &["touch-fences".parse().unwrap(), at(26)]);
+    app.pass(100, &["ipad-fences".parse().unwrap(), at(26)]);
     assert_eq!(app.finger_target(), crate::touch::Target::Map);
     assert_eq!(app.game.as_ref().unwrap().cost(), Some(-750));
     assert_eq!(app.game.as_ref().unwrap().money.cash, 49_625.0);
@@ -2241,6 +2237,7 @@ fn phone_fence_build_lights_up_only_for_a_valid_wall_and_floats_above_the_map() 
     let vfs = Vfs::open(&install.0).unwrap();
     let catalogue = exhibit_catalogue("");
     let mut app = phone_fence_app(&vfs, &catalogue, "fence-toolbar");
+    assert_eq!(app.log_lines(1, 1)[0], "pass 1 t=1 touch-fences");
     let full = app.fence_toolbar().unwrap();
     assert_eq!(
         (full.left, full.top, full.right, full.bottom),
